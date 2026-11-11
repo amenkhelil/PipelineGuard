@@ -1,0 +1,92 @@
+# PipelineGuard Configuration Specification
+# Defines project-specific rules, security thresholds, and deployment targets.
+
+version: "1.0"
+
+project:
+  name: "PipelineGuard"
+  target_application: "SecureShare"
+  source_directory: "app"
+  python_version: "3.11"
+
+# CI & Quality Gate Configuration
+ci:
+  lint:
+    tool: "flake8"
+    max_line_length: 120
+    ignore: ["E501", "W503"]
+  tests:
+    runner: "pytest"
+    directory: "app/tests"
+    fail_under_coverage: 70
+  sonarcloud:
+    enabled: true
+    project_key: "amenkhelil_secure-file-sharing-platform"
+    organization: "amenkhelil"
+
+# Security Scanning & Thresholds (DevSecOps)
+security:
+  gitleaks:
+    enabled: true
+    fail_on_leak: true
+  semgrep:
+    enabled: true
+    rules: ["p/ci", "p/owasp-top-ten", "p/flask"]
+    severity_fail: ["ERROR"]
+  trivy:
+    enabled: true
+    targets: ["fs", "image"]
+    severity_fail: ["CRITICAL", "HIGH"]
+    ignore_unfixed: true
+  checkov:
+    enabled: true
+    framework: ["kubernetes", "helm"]
+    soft_fail: false
+
+# Build & Container Registry
+build:
+  dockerfile: "app/Dockerfile"
+  context: "app"
+  registry: "ghcr.io"
+  image_name: "amenkhelil/pipelineguard-app"
+  tags:
+    - "latest"
+    - "sha-{sha_short}"
+
+# Kubernetes Deployment
+deployment:
+  environment: "local"
+  cluster_provider: "kind" # or k3d / minikube
+  cluster_name: "pipelineguard-cluster"
+  namespace: "secure-share"
+  helm:
+    chart_path: "helm/secureshare"
+    release_name: "secureshare"
+    values_file: "helm/secureshare/values.yaml"
+  dast:
+    tool: "owasp-zap"
+    scan_type: "baseline"
+    target_url: "http://flask-service.secure-share.svc.cluster.local:5000"
+
+# Multi-Agent AI Failure Triage
+ai_triage:
+  enabled: true
+  provider: "ollama"
+  model: "qwen2.5-coder:3b"
+  fallback_model: "phi3.5:mini"
+  orchestration: "langgraph"
+  human_in_the_loop:
+    require_approval_before_publishing: true
+    approval_timeout_minutes: 60
+  agents:
+    ci_failure_agent:
+      enabled: true
+      max_log_tokens: 4000
+    vuln_agent:
+      enabled: true
+      deduplicate: true
+    deploy_agent:
+      enabled: true
+      inspect_events: true
+      inspect_pod_logs: true
+

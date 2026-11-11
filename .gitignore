@@ -1,0 +1,65 @@
+# =============================================================================
+# PipelineGuard Root .gitignore
+# =============================================================================
+
+# Python & Bytecode
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyo
+*.pyd
+
+# Virtual Environments
+.venv/
+venv/
+env/
+ENV/
+.env/
+
+# Environment Variables & Secrets
+.env
+.env.*
+*.env
+!*.env.example
+
+# Database Files
+database/database.db
+*.db
+*.sqlite
+*.sqlite3
+
+# Uploaded User Files
+app/uploads/*
+!app/uploads/.gitkeep
+uploads/*
+!uploads/.gitkeep
+
+# Testing & Coverage
+.pytest_cache/
+.coverage
+htmlcov/
+coverage.xml
+*.log
+
+# Build & Container Artifacts
+dist/
+build/
+*.egg-info/
+*.egg
+.eggs/
+
+# Normalizer & Agent Temporary Artifacts
+normalizer/data/
+findings_store.db
+evaluation/results/*.json
+evaluation/reports/*.html
+
+# Operating System & IDE Files
+.DS_Store
+Thumbs.db
+Desktop.ini
+.vscode/
+.idea/
+*.swp
+*.swo
+
