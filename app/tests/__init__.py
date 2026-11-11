@@ -1,2 +1,1 @@
-# Empty init for pytest discovery
-
+# Test package initialization

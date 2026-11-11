@@ -22,3 +22,18 @@ jobs:
       working-directory: "app"
       run-sonar: true
     secrets: inherit
+
+  # =========================================================================
+  # Stage 2: DevSecOps Multi-Tool Security Scanning
+  # =========================================================================
+  security:
+    name: "Security Scanning"
+    needs: [ci]
+    uses: ./.github/workflows/reusable-security.yml
+    with:
+      target-directory: "app"
+      k8s-directory: "app/k8s"
+      fail-on-secrets: true
+      fail-on-sast: false
+      fail-on-sca: false
+      fail-on-iac: false

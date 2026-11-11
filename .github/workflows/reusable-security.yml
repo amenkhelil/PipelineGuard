@@ -1,0 +1,161 @@
+name: "Reusable DevSecOps Security Scanning"
+
+on:
+  workflow_call:
+    inputs:
+      target-directory:
+        description: "Application source directory to scan"
+        required: false
+        type: string
+        default: "app"
+      k8s-directory:
+        description: "Kubernetes manifests directory to scan"
+        required: false
+        type: string
+        default: "app/k8s"
+      fail-on-secrets:
+        description: "Whether to fail the pipeline if hardcoded secrets are found"
+        required: false
+        type: boolean
+        default: true
+      fail-on-sast:
+        description: "Whether to fail the pipeline on high/critical SAST findings"
+        required: false
+        type: boolean
+        default: false
+      fail-on-sca:
+        description: "Whether to fail the pipeline on high/critical dependency CVEs"
+        required: false
+        type: boolean
+        default: false
+      fail-on-iac:
+        description: "Whether to fail the pipeline on misconfigured IaC manifests"
+        required: false
+        type: boolean
+        default: false
+
+jobs:
+  # =========================================================================
+  # 1. GITLEAKS — Secret Detection (API keys, tokens, passwords)
+  # =========================================================================
+  gitleaks-scan:
+    name: "Gitleaks (Secret Detection)"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository with full commit history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run Gitleaks Scanner
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_ENABLE_SUMMARY: "true"
+          GITLEAKS_REPORT_PATH: "gitleaks-report.json"
+        continue-on-error: ${{ !inputs.fail-on-secrets }}
+
+      - name: Upload Gitleaks Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gitleaks-report
+          path: gitleaks-report.json
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # =========================================================================
+  # 2. SEMGREP — Static Application Security Testing (SAST)
+  # =========================================================================
+  semgrep-scan:
+    name: "Semgrep (SAST)"
+    runs-on: ubuntu-latest
+    container:
+      image: semgrep/semgrep:latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run Semgrep Security Rules (OWASP Top 10 & Flask)
+        run: |
+          semgrep scan \
+            --config "p/owasp-top-ten" \
+            --config "p/flask" \
+            --sarif \
+            --output semgrep-results.sarif \
+            ${{ inputs.target-directory }} || true
+
+      - name: Evaluate Failure Gate
+        if: inputs.fail-on-sast
+        run: |
+          semgrep scan \
+            --config "p/owasp-top-ten" \
+            --config "p/flask" \
+            --error \
+            ${{ inputs.target-directory }}
+
+      - name: Upload Semgrep SARIF Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: semgrep-report
+          path: semgrep-results.sarif
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # =========================================================================
+  # 3. TRIVY — Software Composition Analysis (SCA & Dependency Vulnerabilities)
+  # =========================================================================
+  trivy-fs-scan:
+    name: "Trivy (Dependency Vulnerabilities)"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run Trivy Filesystem Scan
+        uses: aquasecurity/trivy-action@master
+        with:
+          scan-type: "fs"
+          scan-ref: ${{ inputs.target-directory }}
+          format: "sarif"
+          output: "trivy-results.sarif"
+          severity: "CRITICAL,HIGH,MEDIUM"
+          exit-code: ${{ inputs.fail-on-sca && '1' || '0' }}
+
+      - name: Upload Trivy SARIF Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: trivy-report
+          path: trivy-results.sarif
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # =========================================================================
+  # 4. CHECKOV — Infrastructure as Code (IaC) Misconfiguration Scan
+  # =========================================================================
+  checkov-iac-scan:
+    name: "Checkov (IaC & Kubernetes Security)"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run Checkov Scanner on Kubernetes Manifests
+        uses: bridgecrewio/checkov-action@master
+        with:
+          directory: ${{ inputs.k8s-directory }}
+          framework: kubernetes
+          output_format: sarif
+          output_file_path: checkov-results.sarif
+          soft_fail: ${{ !inputs.fail-on-iac }}
+
+      - name: Upload Checkov SARIF Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: checkov-report
+          path: checkov-results.sarif
+          if-no-files-found: ignore
+          retention-days: 7

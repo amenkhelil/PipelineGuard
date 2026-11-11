@@ -29,13 +29,8 @@ app = Flask(__name__)
 # Secret key for session management - change this in production!
 app.config['SECRET_KEY'] = 'change-this-secret-key-in-production'
 
-# SQLite database file location
-# Using absolute path so it always resolves to the 'database/' folder
-# next to app.py, regardless of where you run Flask from.
-app.config['SQLALCHEMY_DATABASE_URI'] = os.getenv(
-    "DATABASE_URL",
-    "sqlite:///database.db"
-)
+# Database configuration: defaults to SQLite for local development, PostgreSQL in Docker/K8s
+app.config['SQLALCHEMY_DATABASE_URI'] = os.getenv("DATABASE_URL", "sqlite:///database.db")
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
 
 # File upload settings
@@ -444,13 +439,11 @@ def file_too_large(e):
 # ---------------------------------------------------------------------------
 
 if __name__ == '__main__':
-    # Make sure required folders exist
+    # Ensure upload directory exists
     os.makedirs(app.config['UPLOAD_FOLDER'], exist_ok=True)
-    os.makedirs('database', exist_ok=True)
 
-    # Create all database tables
+    # Initialize database tables
     with app.app_context():
         db.create_all()
 
-    # Run the development server
     app.run(debug=True, host='0.0.0.0', port=5000)
