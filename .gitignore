@@ -23,7 +23,9 @@ ENV/
 !*.env.example
 
 # Database Files
-database/database.db
+database/
+instance/
+**/instance/
 *.db
 *.sqlite
 *.sqlite3
