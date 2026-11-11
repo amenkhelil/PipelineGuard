@@ -1,0 +1,112 @@
+name: "Reusable CI Workflow"
+
+on:
+  workflow_call:
+    inputs:
+      python-version:
+        description: "Python version to set up"
+        required: false
+        type: string
+        default: "3.11"
+      working-directory:
+        description: "Application root directory containing requirements and source code"
+        required: false
+        type: string
+        default: "app"
+      run-sonar:
+        description: "Whether to run SonarCloud analysis"
+        required: false
+        type: boolean
+        default: true
+    secrets:
+      SONAR_TOKEN:
+        description: "SonarCloud authentication token"
+        required: false
+
+jobs:
+  lint:
+    name: "Lint & Code Style"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ inputs.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ inputs.python-version }}
+          cache: "pip"
+          cache-dependency-path: "${{ inputs.working-directory }}/requirements*.txt"
+
+      - name: Install Linting Tools
+        run: |
+          python -m pip install --upgrade pip
+          pip install flake8
+
+      - name: Run Flake8 PEP8 Check
+        working-directory: ${{ inputs.working-directory }}
+        run: |
+          flake8 app.py models/ tests/ \
+            --max-line-length=120 \
+            --extend-ignore=E501,W503 \
+            --statistics
+
+  test:
+    name: "Automated Unit & Integration Tests"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ inputs.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ inputs.python-version }}
+          cache: "pip"
+          cache-dependency-path: "${{ inputs.working-directory }}/requirements*.txt"
+
+      - name: Install Application and Testing Dependencies
+        working-directory: ${{ inputs.working-directory }}
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt pytest-cov
+
+      - name: Execute Pytest with Coverage
+        working-directory: ${{ inputs.working-directory }}
+        run: |
+          pytest tests/ -v \
+            --cov=. \
+            --cov-report=xml:coverage.xml \
+            --cov-report=term-missing
+
+      - name: Upload Test Coverage Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report
+          path: ${{ inputs.working-directory }}/coverage.xml
+          retention-days: 7
+
+  sonarcloud:
+    name: "SonarCloud Quality Gate"
+    runs-on: ubuntu-latest
+    needs: [lint, test]
+    if: inputs.run-sonar && !cancelled()
+    steps:
+      - name: Checkout source code (Full Git History)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download Test Coverage Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: coverage-report
+          path: ${{ inputs.working-directory }}
+
+      - name: Run SonarCloud Static Code Analysis
+        uses: SonarSource/sonarcloud-github-action@master
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        with:
+          projectBaseDir: ${{ inputs.working-directory }}

@@ -1,0 +1,24 @@
+name: "PipelineGuard Main Pipeline"
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # =========================================================================
+  # Stage 1: Continuous Integration (Tests, Quality, Lint)
+  # =========================================================================
+  ci:
+    name: "Continuous Integration"
+    uses: ./.github/workflows/reusable-ci.yml
+    with:
+      python-version: "3.11"
+      working-directory: "app"
+      run-sonar: true
+    secrets: inherit
