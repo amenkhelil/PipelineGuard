@@ -37,3 +37,47 @@ jobs:
       fail-on-sast: false
       fail-on-sca: false
       fail-on-iac: false
+
+  # =========================================================================
+  # Stage 3: Kubernetes Deployment & Dynamic Security Testing (DAST)
+  # =========================================================================
+  deployment:
+    name: "Deployment & DAST"
+    needs: [security]
+    uses: ./.github/workflows/reusable-deploy.yml
+    with:
+      chart-path: "helm/secureshare"
+      app-directory: "app"
+      image-name: "ghcr.io/amenkhelil/pipelineguard-app"
+      run-dast: true
+
+  # =========================================================================
+  # Stage 4: Automated Failure Triage (Executes on Failure)
+  # =========================================================================
+  ai-triage:
+    name: "Automated Failure Triage"
+    needs: [ci, security, deployment]
+    if: failure()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Download Security Findings (if available)
+        uses: actions/download-artifact@v4
+        with:
+          name: normalized-findings
+        continue-on-error: true
+
+      - name: Execute Multi-Agent Failure Triage
+        run: |
+          if [ -f "findings.json" ]; then
+            python -m agents.cli --category security --input findings.json --step-summary
+          else
+            python -m agents.cli --category ci --input "Pipeline failure encountered during workflow execution." --step-summary
+          fi

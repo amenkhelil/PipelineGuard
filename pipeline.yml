@@ -74,7 +74,7 @@ ai_triage:
   provider: "ollama"
   model: "qwen2.5-coder:3b"
   fallback_model: "phi3.5:mini"
-  orchestration: "langgraph"
+  orchestration: "native"
   human_in_the_loop:
     require_approval_before_publishing: true
     approval_timeout_minutes: 60

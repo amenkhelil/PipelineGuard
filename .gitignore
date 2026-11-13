@@ -52,7 +52,10 @@ build/
 
 # Normalizer & Agent Temporary Artifacts
 normalizer/data/
+findings.db
+findings.json
 findings_store.db
+evaluation/results.json
 evaluation/results/*.json
 evaluation/reports/*.html
 
