@@ -159,3 +159,83 @@ jobs:
           path: checkov-results.sarif
           if-no-files-found: ignore
           retention-days: 7
+
+  # =========================================================================
+  # 5. CONSOLIDATE & NORMALIZE — Merge reports and generate normalized findings
+  # =========================================================================
+  consolidate-and-normalize:
+    name: "Consolidate & Normalize Findings"
+    runs-on: ubuntu-latest
+    needs: [gitleaks-scan, semgrep-scan, trivy-fs-scan, checkov-iac-scan]
+    if: always()
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Download Gitleaks Report
+        uses: actions/download-artifact@v4
+        with:
+          name: gitleaks-report
+          path: security-reports/
+        continue-on-error: true
+
+      - name: Download Semgrep Report
+        uses: actions/download-artifact@v4
+        with:
+          name: semgrep-report
+          path: security-reports/
+        continue-on-error: true
+
+      - name: Download Trivy Report
+        uses: actions/download-artifact@v4
+        with:
+          name: trivy-report
+          path: security-reports/
+        continue-on-error: true
+
+      - name: Download Checkov Report
+        uses: actions/download-artifact@v4
+        with:
+          name: checkov-report
+          path: security-reports/
+        continue-on-error: true
+
+      - name: Ensure Normalizer is Available
+        run: |
+          if [ ! -d "normalizer" ]; then
+            git clone --depth 1 https://github.com/amenkhelil/PipelineGuard.git .pg-temp
+            cp -r .pg-temp/normalizer ./normalizer
+            rm -rf .pg-temp
+          fi
+
+      - name: Run Findings Normalizer
+        run: |
+          python -m normalizer.cli \
+            --reports-dir security-reports \
+            --db findings.db \
+            --run-id "${{ github.run_id }}" \
+            --export-json findings.json
+
+      - name: Upload Consolidated Security Reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-reports
+          path: security-reports/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload Normalized Findings
+        uses: actions/upload-artifact@v4
+        with:
+          name: normalized-findings
+          path: |
+            findings.db
+            findings.json
+          if-no-files-found: warn
+          retention-days: 14
+
