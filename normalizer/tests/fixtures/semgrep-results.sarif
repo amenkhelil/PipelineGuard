@@ -1,0 +1,89 @@
+{
+  "$schema": "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/main/sarif-2.1/schema/sarif-schema-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "Semgrep",
+          "version": "1.50.0",
+          "rules": [
+            {
+              "id": "python.flask.security.xss.direct-use-of-jinja2",
+              "shortDescription": {
+                "text": "Potential XSS via Jinja2 template rendering"
+              },
+              "fullDescription": {
+                "text": "User input is rendered directly in a Jinja2 template without proper escaping, which may lead to cross-site scripting."
+              },
+              "help": {
+                "text": "Use the |e filter or enable autoescape in Jinja2 templates."
+              },
+              "properties": {
+                "tags": ["CWE-79", "OWASP-A03"]
+              }
+            },
+            {
+              "id": "python.flask.security.injection.sql-injection",
+              "shortDescription": {
+                "text": "SQL injection via string formatting"
+              },
+              "fullDescription": {
+                "text": "A SQL query is built using string formatting with user-controlled input. Use parameterized queries instead."
+              },
+              "help": {
+                "text": "Use SQLAlchemy ORM or parameterized queries to prevent SQL injection."
+              },
+              "properties": {
+                "tags": ["CWE-89"]
+              }
+            }
+          ]
+        }
+      },
+      "results": [
+        {
+          "ruleId": "python.flask.security.xss.direct-use-of-jinja2",
+          "level": "warning",
+          "message": {
+            "text": "Potential XSS via Jinja2 template rendering"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "app/app.py"
+                },
+                "region": {
+                  "startLine": 45,
+                  "endLine": 45
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "python.flask.security.injection.sql-injection",
+          "level": "error",
+          "message": {
+            "text": "SQL injection via string formatting in query builder"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "app/models/models.py"
+                },
+                "region": {
+                  "startLine": 12,
+                  "endLine": 14
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
+

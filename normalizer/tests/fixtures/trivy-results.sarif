@@ -1,0 +1,53 @@
+{
+  "$schema": "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/main/sarif-2.1/schema/sarif-schema-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "Trivy",
+          "version": "0.50.0",
+          "rules": [
+            {
+              "id": "CVE-2024-12345",
+              "shortDescription": {
+                "text": "Remote code execution in Werkzeug < 3.0.1"
+              },
+              "fullDescription": {
+                "text": "Werkzeug before 3.0.1 has a vulnerability in the debugger that allows remote code execution via crafted requests."
+              },
+              "help": {
+                "text": "Upgrade Werkzeug to version 3.0.1 or later."
+              }
+            }
+          ]
+        }
+      },
+      "results": [
+        {
+          "ruleId": "CVE-2024-12345",
+          "level": "error",
+          "message": {
+            "text": "Remote code execution in Werkzeug < 3.0.1"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "app/requirements.txt"
+                },
+                "region": {
+                  "startLine": 1
+                }
+              }
+            }
+          ],
+          "properties": {
+            "severity": "CRITICAL"
+          }
+        }
+      ]
+    }
+  ]
+}
+

@@ -1,0 +1,50 @@
+{
+  "$schema": "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/main/sarif-2.1/schema/sarif-schema-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "Checkov",
+          "version": "3.2.0",
+          "rules": [
+            {
+              "id": "CKV_K8S_43",
+              "shortDescription": {
+                "text": "Image should use a fixed tag, not latest"
+              },
+              "fullDescription": {
+                "text": "Using the latest tag for container images is unpredictable. Pin images to a specific version or digest."
+              },
+              "help": {
+                "text": "Replace :latest with a specific image tag or SHA digest."
+              }
+            }
+          ]
+        }
+      },
+      "results": [
+        {
+          "ruleId": "CKV_K8S_43",
+          "level": "warning",
+          "message": {
+            "text": "Image should use a fixed tag, not latest"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "app/k8s/flask.yaml"
+                },
+                "region": {
+                  "startLine": 22
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
+

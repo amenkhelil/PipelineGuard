@@ -1,0 +1,43 @@
+[
+  {
+    "Description": "Generic API Key",
+    "StartLine": 8,
+    "EndLine": 8,
+    "StartColumn": 15,
+    "EndColumn": 55,
+    "Match": "AKIAIOSFODNN7EXAMPLE",
+    "Secret": "AKIAIOSFODNN7EXAMPLE",
+    "File": "app/.env.example",
+    "SymlinkFile": "",
+    "Commit": "abc1234def5678901234567890abcdef12345678",
+    "Entropy": 3.6,
+    "Author": "dev@example.com",
+    "Email": "dev@example.com",
+    "Date": "2024-01-15T10:30:00Z",
+    "Message": "add config",
+    "Tags": [],
+    "RuleID": "generic-api-key",
+    "Fingerprint": "abc1234:app/.env.example:generic-api-key:8"
+  },
+  {
+    "Description": "AWS Access Key",
+    "StartLine": 3,
+    "EndLine": 3,
+    "StartColumn": 20,
+    "EndColumn": 40,
+    "Match": "AKIA1234567890ABCDEF",
+    "Secret": "AKIA1234567890ABCDEF",
+    "File": "deploy/config.yaml",
+    "SymlinkFile": "",
+    "Commit": "def5678abc1234901234567890abcdef12345678",
+    "Entropy": 4.1,
+    "Author": "ops@example.com",
+    "Email": "ops@example.com",
+    "Date": "2024-02-20T14:00:00Z",
+    "Message": "add deploy config",
+    "Tags": [],
+    "RuleID": "aws-access-key",
+    "Fingerprint": "def5678:deploy/config.yaml:aws-access-key:3"
+  }
+]
+
