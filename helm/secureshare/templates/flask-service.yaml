@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "secureshare.fullname" . }}-flask
+  labels:
+    {{- include "secureshare.labels" . | nindent 4 }}
+    app.kubernetes.io/component: web
+spec:
+  type: {{ .Values.flask.service.type }}
+  selector:
+    app: {{ include "secureshare.name" . }}-flask
+  ports:
+    - port: {{ .Values.flask.service.port }}
+      targetPort: {{ .Values.flask.service.port }}
+

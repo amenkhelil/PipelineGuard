@@ -1,0 +1,45 @@
+# Default values for secureshare Helm chart.
+
+flask:
+  replicaCount: 1
+  image:
+    repository: ghcr.io/amenkhelil/pipelineguard-app
+    pullPolicy: IfNotPresent
+    tag: "1.0.0"
+  service:
+    type: ClusterIP
+    port: 5000
+  resources:
+    limits:
+      cpu: 250m
+      memory: 256Mi
+    requests:
+      cpu: 50m
+      memory: 128Mi
+
+postgres:
+  image:
+    repository: postgres
+    tag: "16.4-alpine"
+    pullPolicy: IfNotPresent
+  service:
+    port: 5432
+  persistence:
+    enabled: true
+    size: 1Gi
+    accessMode: ReadWriteOnce
+  auth:
+    user: postgres
+    database: filesdb
+    password: "change-this-postgres-password"
+
+app:
+  secretKey: "change-this-secret-key-in-production"
+
+ingress:
+  enabled: true
+  className: nginx
+  host: secure-share.local
+  annotations:
+    nginx.ingress.kubernetes.io/rewrite-target: /
+
