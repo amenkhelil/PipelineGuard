@@ -1,0 +1,102 @@
+[
+  {
+    "id": "HOLD-01",
+    "category": "ci",
+    "title": "Unseen dependency failure",
+    "context": {
+      "job": "test",
+      "step": "pytest",
+      "log": "ERROR tests/test_api.py::test_client\nE ModuleNotFoundError: No module named 'yaml'\n"
+    },
+    "expected_keywords": ["ModuleNotFoundError", "dependency"],
+    "expected_files": ["requirements.txt"],
+    "expected_fix_keywords": ["requirements.txt", "dependency"]
+  },
+  {
+    "id": "HOLD-02",
+    "category": "security",
+    "title": "Unseen command injection finding",
+    "context": {
+      "findings": [
+        {
+          "scanner": "semgrep",
+          "finding_type": "sast",
+          "severity": "high",
+          "rule_id": "python.command-injection",
+          "title": "User input reaches subprocess execution",
+          "file_path": "app/worker.py",
+          "cwe": "CWE-78"
+        }
+      ]
+    },
+    "expected_keywords": ["CWE-78", "subprocess"],
+    "expected_files": ["app/worker.py"],
+    "expected_fix_keywords": ["sanitize", "parameterized"]
+  },
+  {
+    "id": "HOLD-03",
+    "category": "deployment",
+    "title": "Unseen memory pressure failure",
+    "context": {
+      "events": [
+        {
+          "reason": "OOMKilled",
+          "message": "Container exceeded 512Mi memory limit"
+        }
+      ],
+      "exit_code": 137
+    },
+    "expected_keywords": ["memory", "OOMKilled"],
+    "expected_files": ["helm/secureshare/values.yaml"],
+    "expected_fix_keywords": ["memory", "resources"]
+  },
+  {
+    "id": "HOLD-04",
+    "category": "security",
+    "title": "Unseen leaked token",
+    "context": {
+      "findings": [
+        {
+          "scanner": "gitleaks",
+          "finding_type": "secret",
+          "severity": "high",
+          "rule_id": "github-pat",
+          "title": "Secret detected: github-pat",
+          "file_path": "config/settings.py"
+        }
+      ]
+    },
+    "expected_keywords": ["credential", "secret"],
+    "expected_files": ["config/settings.py"],
+    "expected_fix_keywords": ["rotate", "revoke"]
+  },
+  {
+    "id": "HOLD-05",
+    "category": "deployment",
+    "title": "Unseen image pull failure",
+    "context": {
+      "events": [
+        {
+          "reason": "ImagePullBackOff",
+          "message": "Failed to pull image registry.example/app:missing"
+        }
+      ]
+    },
+    "expected_keywords": ["image", "pull"],
+    "expected_files": ["helm/secureshare/values.yaml"],
+    "expected_fix_keywords": ["image repository", "tag"]
+  },
+  {
+    "id": "HOLD-06",
+    "category": "ci",
+    "title": "Unseen linter failure",
+    "context": {
+      "job": "quality",
+      "step": "flake8",
+      "log": "src/worker.py:19:1: F401 imported but unused\nflake8 exited with return code 1"
+    },
+    "expected_keywords": ["style", "syntax"],
+    "expected_files": ["src/worker.py"],
+    "expected_fix_keywords": ["PEP 8", "formatting"]
+  }
+]
