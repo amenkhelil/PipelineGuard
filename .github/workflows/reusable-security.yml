@@ -115,7 +115,7 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
       - name: Run Trivy Filesystem Scan
-        uses: aquasecurity/trivy-action@38b337fff0a2f984d5be173c99e3f633438167ec # pinned revision
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.35.0
         with:
           scan-type: "fs"
           scan-ref: ${{ inputs.target-directory }}
@@ -211,7 +211,7 @@ jobs:
 
       - name: Publish Semgrep findings to GitHub Code Scanning
         if: hashFiles('security-reports/semgrep-results.sarif') != ''
-        uses: github/codeql-action/upload-sarif@0fa1882f994fbd81a47ab0804f93354f5ea40147 # v3.28.17
+        uses: github/codeql-action/upload-sarif@60168efe1c415ce0f5521ea06d5c2062adbeed1b # v3.28.17
         continue-on-error: true
         with:
           sarif_file: security-reports/semgrep-results.sarif
@@ -219,7 +219,7 @@ jobs:
 
       - name: Publish Trivy findings to GitHub Code Scanning
         if: hashFiles('security-reports/trivy-results.sarif') != ''
-        uses: github/codeql-action/upload-sarif@0fa1882f994fbd81a47ab0804f93354f5ea40147 # v3.28.17
+        uses: github/codeql-action/upload-sarif@60168efe1c415ce0f5521ea06d5c2062adbeed1b # v3.28.17
         continue-on-error: true
         with:
           sarif_file: security-reports/trivy-results.sarif
@@ -227,7 +227,7 @@ jobs:
 
       - name: Publish Checkov findings to GitHub Code Scanning
         if: hashFiles('security-reports/checkov-results.sarif') != ''
-        uses: github/codeql-action/upload-sarif@0fa1882f994fbd81a47ab0804f93354f5ea40147 # v3.28.17
+        uses: github/codeql-action/upload-sarif@60168efe1c415ce0f5521ea06d5c2062adbeed1b # v3.28.17
         continue-on-error: true
         with:
           sarif_file: security-reports/checkov-results.sarif

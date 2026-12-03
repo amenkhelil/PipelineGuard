@@ -1,7 +1,9 @@
 name: "PipelineGuard Main Pipeline"
 
 permissions:
+  actions: read
   contents: read
+  security-events: write
 
 on:
   push:
@@ -17,6 +19,8 @@ jobs:
   # Stage 1: CI (lint, tests, SonarCloud)
   ci:
     name: "Continuous Integration"
+    permissions:
+      contents: read
     uses: ./.github/workflows/reusable-ci.yml
     with:
       python-version: "3.11"
@@ -26,6 +30,8 @@ jobs:
 
   framework-validation:
     name: "PipelineGuard Framework Validation"
+    permissions:
+      contents: read
     runs-on: ubuntu-latest
     env:
       HOLDOUT_URL: ${{ secrets.PIPELINEGUARD_HOLDOUT_URL }}
@@ -87,6 +93,9 @@ jobs:
   security:
     name: "Security Scanning"
     needs: [ci]
+    permissions:
+      contents: read
+      security-events: write
     uses: ./.github/workflows/reusable-security.yml
     with:
       target-directory: "app"
@@ -100,6 +109,8 @@ jobs:
   deployment:
     name: "Deployment & DAST"
     needs: [security]
+    permissions:
+      contents: read
     uses: ./.github/workflows/reusable-deploy.yml
     with:
       chart-path: "helm/secureshare"

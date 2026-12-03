@@ -1,7 +1,9 @@
 name: "Reusable PipelineGuard Pipeline"
 
 permissions:
+  actions: read
   contents: read
+  security-events: write
 
 on:
   workflow_call:
@@ -93,6 +95,8 @@ on:
 
 jobs:
   ci:
+    permissions:
+      contents: read
     uses: ./.github/workflows/reusable-ci.yml
     with:
       python-version: ${{ inputs.python-version }}
@@ -104,6 +108,9 @@ jobs:
 
   security:
     needs: [ci]
+    permissions:
+      contents: read
+      security-events: write
     uses: ./.github/workflows/reusable-security.yml
     with:
       target-directory: ${{ inputs.target-directory }}
@@ -117,6 +124,8 @@ jobs:
 
   deployment:
     needs: [security]
+    permissions:
+      contents: read
     uses: ./.github/workflows/reusable-deploy.yml
     with:
       chart-path: ${{ inputs.chart-path }}
