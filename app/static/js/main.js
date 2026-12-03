@@ -217,3 +217,15 @@ function showCopiedFeedback(input) {
     }, 2000);
   }
 }
+
+/* =========================================================
+   5. Delete Confirmation
+   ========================================================= */
+document.querySelectorAll('.delete-file-form').forEach(function (form) {
+  form.addEventListener('submit', function (event) {
+    var filename = form.dataset.filename || 'this file';
+    if (!window.confirm('Delete "' + filename + '"? This cannot be undone.')) {
+      event.preventDefault();
+    }
+  });
+});

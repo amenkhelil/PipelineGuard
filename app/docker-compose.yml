@@ -9,7 +9,7 @@ services:
       db:
         condition: service_healthy
     environment:
-      - DATABASE_URL=postgresql://postgres:postgres@db:5432/filesdb
+      - DATABASE_URL=postgresql+psycopg2://postgres:postgres@db:5432/filesdb
 
   db:
     image: postgres:15

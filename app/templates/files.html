@@ -17,6 +17,7 @@
         <h2 class="section-title" style="margin-bottom: 1rem;">Upload a New File</h2>
 
         <form action="{{ url_for('upload_file') }}" method="POST" enctype="multipart/form-data" id="uploadForm">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
             <!-- Drop zone -->
             <div class="drop-zone" id="dropZone">
@@ -126,6 +127,7 @@
                                 {% if file.share_token %}
                                 <form action="{{ url_for('revoke_share_link', file_id=file.id) }}"
                                       method="POST" style="display:inline;">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                     <button type="submit" class="btn btn-sm btn-warning"
                                             title="Revoke share link">
                                         Revoke
@@ -134,6 +136,7 @@
                                 {% else %}
                                 <form action="{{ url_for('generate_share_link', file_id=file.id) }}"
                                       method="POST" style="display:inline;">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                     <button type="submit" class="btn btn-sm btn-success"
                                             title="Generate share link">
                                         Share
@@ -144,7 +147,9 @@
                                 <!-- Delete -->
                                 <form action="{{ url_for('delete_file', file_id=file.id) }}"
                                       method="POST" style="display:inline;"
-                                      onsubmit="return confirm('Delete \'{{ file.original_filename }}\'? This cannot be undone.');">
+                                      class="delete-file-form"
+                                      data-filename="{{ file.original_filename }}">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                     <button type="submit" class="btn btn-sm btn-danger"
                                             title="Delete file">
                                         Delete

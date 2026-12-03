@@ -3,13 +3,16 @@ Secure File Sharing Platform
 Main application file - contains all routes and app configuration.
 """
 
+import hmac
 import os
+import re
 import uuid
 import secrets
+from urllib.parse import urlsplit
 
 from flask import (
     Flask, render_template, request, redirect,
-    url_for, flash, send_from_directory, abort
+    url_for, flash, send_from_directory, abort, session
 )
 from flask_login import (
     LoginManager, login_user, logout_user,
@@ -27,7 +30,7 @@ from models.models import db, User, File
 app = Flask(__name__)
 
 # Secret key for session management - change this in production!
-app.config['SECRET_KEY'] = 'change-this-secret-key-in-production'
+app.config['SECRET_KEY'] = os.getenv('SECRET_KEY') or secrets.token_hex(32)
 
 # Database configuration: defaults to SQLite for local development, PostgreSQL in Docker/K8s
 app.config['SQLALCHEMY_DATABASE_URI'] = os.getenv("DATABASE_URL", "sqlite:///database.db")
@@ -59,6 +62,30 @@ def load_user(user_id):
     return db.session.get(User, int(user_id))
 
 
+def generate_csrf_token():
+    """Return a per-session CSRF token."""
+    token = session.get('_csrf_token')
+    if not token:
+        token = secrets.token_urlsafe(32)
+        session['_csrf_token'] = token
+    return token
+
+
+app.jinja_env.globals['csrf_token'] = generate_csrf_token
+
+
+@app.before_request
+def verify_csrf_token():
+    """Verify CSRF token on state-changing requests when enabled."""
+    if request.method in ('POST', 'PUT', 'PATCH', 'DELETE'):
+        if not app.config.get('WTF_CSRF_ENABLED', True):
+            return
+        expected = session.get('_csrf_token', '')
+        provided = request.form.get('csrf_token') or request.headers.get('X-CSRFToken', '')
+        if not expected or not hmac.compare_digest(expected, provided):
+            abort(403)
+
+
 # ---------------------------------------------------------------------------
 # Helper Functions
 # ---------------------------------------------------------------------------
@@ -69,6 +96,22 @@ def allowed_file(filename):
         '.' in filename and
         filename.rsplit('.', 1)[1].lower() in ALLOWED_EXTENSIONS
     )
+
+
+def is_safe_redirect_url(target):
+    """Allow only local relative paths for post-login redirects."""
+    if not target or "\\" in target:
+        return False
+    parsed = urlsplit(target)
+    return not parsed.scheme and not parsed.netloc and target.startswith("/") and not target.startswith("//")
+
+
+@app.after_request
+def add_security_headers(response):
+    """Set basic HTTP response hardening headers."""
+    response.headers.setdefault('X-Content-Type-Options', 'nosniff')
+    response.headers.setdefault('X-Frame-Options', 'SAMEORIGIN')
+    return response
 
 
 def format_file_size(size_bytes):
@@ -172,10 +215,10 @@ def login():
 
         if user and user.check_password(password):
             login_user(user, remember=remember)
-            # Redirect to the page the user was trying to access
-            next_page = request.args.get('next')
+            next_page = request.args.get('next', '')
+            target = next_page if is_safe_redirect_url(next_page) else url_for('dashboard')
             flash(f'Welcome back, {user.name}!', 'success')
-            return redirect(next_page or url_for('dashboard'))
+            return redirect(target)
         else:
             flash('Invalid email or password. Please try again.', 'danger')
 
@@ -266,10 +309,14 @@ def upload_file():
         return redirect(url_for('files'))
 
     # --- Save the file securely ---
-    original_filename = file.filename
+    raw_name = os.path.basename((file.filename or '').replace('\\', '/'))
+    original_filename = re.sub(r'[\x00-\x1f\x7f]', '', raw_name).strip()
 
     # secure_filename removes dangerous characters from the filename
     safe_name = secure_filename(original_filename)
+    if '.' not in safe_name:
+        flash('Invalid filename.', 'danger')
+        return redirect(url_for('files'))
 
     # Generate a unique filename to avoid collisions on disk
     file_extension = safe_name.rsplit('.', 1)[1].lower()
@@ -446,4 +493,6 @@ if __name__ == '__main__':
     with app.app_context():
         db.create_all()
 
-    app.run(debug=True, host='0.0.0.0', port=5000)
+    debug_mode = os.getenv('FLASK_DEBUG', 'false').lower() == 'true'
+    host = os.getenv('FLASK_HOST', '127.0.0.1')
+    app.run(debug=debug_mode, host=host, port=5000)

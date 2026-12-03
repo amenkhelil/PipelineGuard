@@ -3,7 +3,7 @@ Database Models
 Defines the User and File tables using Flask-SQLAlchemy.
 """
 
-from datetime import datetime
+from datetime import datetime, timezone
 from flask_sqlalchemy import SQLAlchemy
 from flask_login import UserMixin
 from werkzeug.security import generate_password_hash, check_password_hash
@@ -25,7 +25,7 @@ class User(UserMixin, db.Model):
     name = db.Column(db.String(100), nullable=False)
     email = db.Column(db.String(150), unique=True, nullable=False)
     password_hash = db.Column(db.String(256), nullable=False)
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    created_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc))
 
     # Relationship: one user has many files
     # cascade='all, delete-orphan' means if user is deleted, their files are too
@@ -63,7 +63,7 @@ class File(db.Model):
     file_size = db.Column(db.Integer, nullable=False)
 
     # When the file was uploaded
-    upload_date = db.Column(db.DateTime, default=datetime.utcnow)
+    upload_date = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc))
 
     # Sharing token - if set, anyone with /share/<token> can download
     # If None, the file is private

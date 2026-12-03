@@ -8,4 +8,4 @@ metadata:
   name: app-config
   namespace: secure-share
 data:
-  DATABASE_URL: "postgresql://postgres:postgres@postgres-service:5432/filesdb"
+  DATABASE_URL: "postgresql+psycopg2://postgres:postgres@postgres-service:5432/filesdb"

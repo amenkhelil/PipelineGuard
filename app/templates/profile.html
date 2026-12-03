@@ -38,6 +38,7 @@
         <h2 class="section-title" style="margin-bottom: 1.5rem;">Update Profile</h2>
 
         <form action="{{ url_for('profile') }}" method="POST">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
             <div class="form-group">
                 <label for="name" class="form-label">Display name</label>
