@@ -155,7 +155,8 @@ kubectl delete namespace secure-share --wait=false
 ```
 
 This validates the manifests and their references without deploying the sample
-workload. A real deployment additionally requires `helm`, a cluster image loading
+workload; create the `app-secret` Secret out of band from `app/k8s/secret.yaml.example`
+before deploying. A real deployment additionally requires `helm`, a cluster image loading
 strategy, and the registry image configured by the deployment workflow.
 
 8. Clean up local test services:
