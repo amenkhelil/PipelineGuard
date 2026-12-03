@@ -1,0 +1,14 @@
+services:
+  postgres:
+    image: postgres:16.4
+    environment:
+      POSTGRES_DB: pipelineguard
+      POSTGRES_USER: pipelineguard
+      POSTGRES_PASSWORD: pipelineguard
+    ports:
+      - "55432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pipelineguard -d pipelineguard"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
