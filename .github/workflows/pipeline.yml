@@ -1,5 +1,8 @@
 name: "PipelineGuard Main Pipeline"
 
+permissions:
+  contents: read
+
 on:
   push:
     branches: ["main"]
@@ -11,9 +14,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # =========================================================================
-  # Stage 1: Continuous Integration (Tests, Quality, Lint)
-  # =========================================================================
+  # Stage 1: CI (lint, tests, SonarCloud)
   ci:
     name: "Continuous Integration"
     uses: ./.github/workflows/reusable-ci.yml
@@ -23,9 +24,66 @@ jobs:
       run-sonar: true
     secrets: inherit
 
-  # =========================================================================
-  # Stage 2: DevSecOps Multi-Tool Security Scanning
-  # =========================================================================
+  framework-validation:
+    name: "PipelineGuard Framework Validation"
+    runs-on: ubuntu-latest
+    env:
+      HOLDOUT_URL: ${{ secrets.PIPELINEGUARD_HOLDOUT_URL }}
+    services:
+      postgres:
+        image: postgres:16.4
+        env:
+          POSTGRES_DB: pipelineguard
+          POSTGRES_USER: pipelineguard
+          POSTGRES_PASSWORD: pipelineguard
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U pipelineguard -d pipelineguard"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 15
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.11"
+
+      - name: Install framework and workload test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r app/requirements-dev.txt -r agents/requirements.txt
+
+      - name: Run Flake8 across framework and workload
+        run: |
+          flake8 app/app.py app/models app/tests normalizer agents evaluation demo.py \
+            --max-line-length=120 --extend-ignore=E501,W503 --statistics
+
+      - name: Run framework tests with real PostgreSQL
+        env:
+          TRIAGE_DATABASE_URL: postgresql://pipelineguard:pipelineguard@localhost:55432/pipelineguard
+        run: |
+          pytest agents/tests normalizer/tests evaluation/tests app/tests -q
+
+      - name: Enforce controlled benchmark threshold
+        run: |
+          python -m evaluation.runner \
+            --dataset controlled \
+            --min-complete-success 100
+
+      - name: Run external holdout when configured
+        if: env.HOLDOUT_URL != ''
+        env:
+          EVALUATION_HOLDOUT_URL: ${{ env.HOLDOUT_URL }}
+        run: |
+          python -m evaluation.runner \
+            --dataset external \
+            --min-complete-success 80
+
+  # Stage 2: DevSecOps multi-tool security scanning
   security:
     name: "Security Scanning"
     needs: [ci]
@@ -34,13 +92,11 @@ jobs:
       target-directory: "app"
       k8s-directory: "app/k8s"
       fail-on-secrets: true
-      fail-on-sast: false
+      fail-on-sast: true
       fail-on-sca: false
       fail-on-iac: false
 
-  # =========================================================================
-  # Stage 3: Kubernetes Deployment & Dynamic Security Testing (DAST)
-  # =========================================================================
+  # Stage 3: Kubernetes deployment and DAST
   deployment:
     name: "Deployment & DAST"
     needs: [security]
@@ -51,33 +107,60 @@ jobs:
       image-name: "ghcr.io/amenkhelil/pipelineguard-app"
       run-dast: true
 
-  # =========================================================================
-  # Stage 4: Automated Failure Triage (Executes on Failure)
-  # =========================================================================
+  # Stage 4: Failure triage on job failure
   ai-triage:
     name: "Automated Failure Triage"
-    needs: [ci, security, deployment]
+    needs: [ci, framework-validation, security, deployment]
     if: failure()
+    permissions:
+      actions: read
+      contents: read
     runs-on: ubuntu-latest
     steps:
       - name: Checkout source code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.11"
 
       - name: Download Security Findings (if available)
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: normalized-findings
         continue-on-error: true
 
+      - name: Collect failed job logs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run view "${{ github.run_id }}" --log-failed > failed-jobs.log || true
+
       - name: Execute Multi-Agent Failure Triage
         run: |
-          if [ -f "findings.json" ]; then
-            python -m agents.cli --category security --input findings.json --step-summary
+          has_findings=$(python -c "import json, pathlib; p = pathlib.Path('findings.json'); print('1' if p.is_file() and len(json.loads(p.read_text(encoding='utf-8') or '[]')) > 0 else '0')")
+          if [ "${{ needs.deployment.result }}" = "failure" ]; then
+            category=deployment
+            input=failed-jobs.log
+          elif [ "${{ needs.security.result }}" = "failure" ] && [ "$has_findings" = "1" ]; then
+            category=security
+            input=findings.json
+          elif [ "${{ needs.security.result }}" = "failure" ]; then
+            category=security
+            input=failed-jobs.log
           else
-            python -m agents.cli --category ci --input "Pipeline failure encountered during workflow execution." --step-summary
+            category=ci
+            input=failed-jobs.log
           fi
+          python -m agents.cli --category "$category" --input "$input" \
+            --output triage-result.json --step-summary
+
+      - name: Upload pending triage record
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: pending-triage-result
+          path: triage-result.json
+          if-no-files-found: warn
+          retention-days: 14

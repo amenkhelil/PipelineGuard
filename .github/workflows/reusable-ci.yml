@@ -1,5 +1,8 @@
 name: "Reusable CI Workflow"
 
+permissions:
+  contents: read
+
 on:
   workflow_call:
     inputs:
@@ -13,6 +16,16 @@ on:
         required: false
         type: string
         default: "app"
+      lint-paths:
+        description: "Space-separated paths passed to flake8 inside working-directory"
+        required: false
+        type: string
+        default: "app.py models/ tests/"
+      test-path:
+        description: "Path passed to pytest inside working-directory"
+        required: false
+        type: string
+        default: "tests/"
       run-sonar:
         description: "Whether to run SonarCloud analysis"
         required: false
@@ -29,10 +42,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout source code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
       - name: Set up Python ${{ inputs.python-version }}
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: ${{ inputs.python-version }}
           cache: "pip"
@@ -46,7 +59,7 @@ jobs:
       - name: Run Flake8 PEP8 Check
         working-directory: ${{ inputs.working-directory }}
         run: |
-          flake8 app.py models/ tests/ \
+          flake8 ${{ inputs.lint-paths }} \
             --max-line-length=120 \
             --extend-ignore=E501,W503 \
             --statistics
@@ -56,10 +69,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout source code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
       - name: Set up Python ${{ inputs.python-version }}
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: ${{ inputs.python-version }}
           cache: "pip"
@@ -74,13 +87,13 @@ jobs:
       - name: Execute Pytest with Coverage
         working-directory: ${{ inputs.working-directory }}
         run: |
-          pytest tests/ -v \
+          pytest ${{ inputs.test-path }} -v \
             --cov=. \
             --cov-report=xml:coverage.xml \
             --cov-report=term-missing
 
       - name: Upload Test Coverage Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: coverage-report
           path: ${{ inputs.working-directory }}/coverage.xml
@@ -93,21 +106,34 @@ jobs:
     if: inputs.run-sonar && !cancelled()
     steps:
       - name: Checkout source code (Full Git History)
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           fetch-depth: 0
 
       - name: Download Test Coverage Artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: coverage-report
           path: ${{ inputs.working-directory }}
+        continue-on-error: true
+
+      - name: Check SonarCloud Token Configuration
+        id: sonar_check
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: |
+          if [ -n "$SONAR_TOKEN" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "SONAR_TOKEN is not configured; skipping SonarCloud analysis."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Run SonarCloud Static Code Analysis
-        uses: SonarSource/sonarcloud-github-action@master
+        if: steps.sonar_check.outputs.enabled == 'true'
+        uses: SonarSource/sonarcloud-github-action@ba3875ecf642b2129de2b589510c81a8b53dbf4e # pinned revision
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         with:
           projectBaseDir: ${{ inputs.working-directory }}
-
