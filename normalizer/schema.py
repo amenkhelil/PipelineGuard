@@ -58,10 +58,13 @@ class Finding:
     def _compute_fingerprint(self) -> str:
         """Deterministic hash for deduplication.
 
-        Combines scanner, rule, file path, and line number so that
-        identical findings across runs produce the same fingerprint.
+        Uses finding identity rather than scanner identity so equivalent
+        reports from different tools can be consolidated.
         """
-        key = f"{self.scanner}:{self.rule_id}:{self.file_path}:{self.line_start}"
+        key = (
+            f"{self.finding_type}:{self.rule_id}:{self.file_path}:"
+            f"{self.line_start}:{self.cwe}:{self.cve}"
+        )
         return hashlib.sha256(key.encode()).hexdigest()[:16]
 
     def to_dict(self) -> dict:

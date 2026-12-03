@@ -137,8 +137,10 @@ def main():
         print_summary(summary)
 
         if args.export_json:
+            export_path = Path(args.export_json)
+            export_path.parent.mkdir(parents=True, exist_ok=True)
             json_output = store.export_json(run_id=args.run_id)
-            Path(args.export_json).write_text(json_output, encoding="utf-8")
+            export_path.write_text(json_output, encoding="utf-8")
             logger.info("Exported findings to %s", args.export_json)
 
 

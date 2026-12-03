@@ -136,6 +136,25 @@ class TestSarifParser:
         os.unlink(f.name)
         assert findings == []
 
+    def test_parse_null_metadata_fields(self):
+        payload = {
+            "version": "2.1.0",
+            "runs": [{
+                "tool": {"driver": {"name": "Trivy", "rules": [
+                    {"id": "CVE-2024-0001", "properties": {"security-severity": "9.8"}, "help": {"text": None}}
+                ]}},
+                "results": [{"ruleId": "CVE-2024-0001", "message": {"text": None}, "properties": None}],
+            }],
+        }
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".sarif", delete=False) as f:
+            json.dump(payload, f)
+            f.flush()
+            findings = parse_sarif(f.name)
+        os.unlink(f.name)
+        assert len(findings) == 1
+        assert findings[0].severity == "critical"
+        assert findings[0].remediation == ""
+
 
 # =========================================================================
 # Gitleaks parser tests
@@ -192,6 +211,21 @@ class TestDeduplication:
         )
         result = deduplicate([f1, f2])
         assert len(result) == 1
+
+    def test_removes_equivalent_findings_from_different_scanners(self):
+        f1 = Finding(
+            scanner="semgrep", finding_type="sast", severity="high",
+            title="SQL injection", description="same issue",
+            file_path="app.py", line_start=10, rule_id="sql-injection",
+            cwe="CWE-89",
+        )
+        f2 = Finding(
+            scanner="other-sast", finding_type="sast", severity="high",
+            title="SQL injection", description="same issue",
+            file_path="app.py", line_start=10, rule_id="sql-injection",
+            cwe="CWE-89",
+        )
+        assert len(deduplicate([f1, f2])) == 1
 
     def test_keeps_distinct_findings(self):
         f1 = Finding(
@@ -317,3 +351,24 @@ class TestFindingsStore:
                 assert results[1]["severity"] == "low"
         finally:
             os.unlink(db_path)
+
+    def test_cli_export_creates_missing_parent_directory(self):
+        import subprocess
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            nested_out = Path(tmp_dir) / "nested" / "dir" / "findings.json"
+            db_path = Path(tmp_dir) / "db" / "findings.db"
+            proc = subprocess.run(
+                [
+                    sys.executable, "-m", "normalizer.cli",
+                    "--reports-dir", str(FIXTURES),
+                    "--db", str(db_path),
+                    "--export-json", str(nested_out),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            assert proc.returncode == 0, proc.stderr
+            assert nested_out.is_file()
+            data = json.loads(nested_out.read_text(encoding="utf-8"))
+            assert len(data) == 6
