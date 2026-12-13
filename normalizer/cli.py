@@ -6,8 +6,8 @@ Usage:
 
 import argparse
 import logging
-import sys
 from pathlib import Path
+from uuid import uuid4
 
 from normalizer.parsers.sarif import parse_sarif
 from normalizer.parsers.gitleaks import parse_gitleaks
@@ -23,6 +23,7 @@ logger = logging.getLogger("normalizer")
 
 REPORT_FILE_MAP = {
     "gitleaks-report.json": "gitleaks",
+    "gitleaks-results.sarif": "sarif",
     "semgrep-results.sarif": "sarif",
     "trivy-results.sarif": "sarif",
     "checkov-results.sarif": "sarif",
@@ -35,8 +36,7 @@ def discover_reports(reports_dir: str) -> dict:
     found = {}
 
     if not reports_path.is_dir():
-        logger.error("Reports directory does not exist: %s", reports_dir)
-        return found
+        raise FileNotFoundError(f"Reports directory does not exist: {reports_dir}")
 
     for file_name, parser_type in REPORT_FILE_MAP.items():
         file_path = reports_path / file_name
@@ -123,23 +123,23 @@ def main():
     reports = discover_reports(args.reports_dir)
     if not reports:
         logger.warning("No scanner reports found in %s", args.reports_dir)
-        sys.exit(0)
 
     findings = parse_all_reports(reports)
     logger.info("Total raw findings: %d", len(findings))
 
     findings = deduplicate(findings)
     logger.info("After deduplication: %d findings", len(findings))
+    run_id = args.run_id or uuid4().hex
 
     with FindingsStore(args.db) as store:
-        store.insert_findings(findings, run_id=args.run_id)
-        summary = store.get_summary(run_id=args.run_id)
+        store.insert_findings(findings, run_id=run_id)
+        summary = store.get_summary(run_id=run_id)
         print_summary(summary)
 
         if args.export_json:
             export_path = Path(args.export_json)
             export_path.parent.mkdir(parents=True, exist_ok=True)
-            json_output = store.export_json(run_id=args.run_id)
+            json_output = store.export_json(run_id=run_id)
             export_path.write_text(json_output, encoding="utf-8")
             logger.info("Exported findings to %s", args.export_json)
 

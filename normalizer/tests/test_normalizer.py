@@ -4,6 +4,7 @@ import json
 import os
 import tempfile
 from pathlib import Path
+import pytest
 
 # Adjust path so normalizer can be imported from project root
 import sys
@@ -15,12 +16,10 @@ from normalizer.parsers.gitleaks import parse_gitleaks  # noqa: E402
 from normalizer.dedup import deduplicate  # noqa: E402
 from normalizer.store import FindingsStore  # noqa: E402
 
+from normalizer.cli import discover_reports, main as normalizer_main  # noqa: E402
+
 FIXTURES = Path(__file__).parent / "fixtures"
 
-
-# =========================================================================
-# Finding schema tests
-# =========================================================================
 
 class TestFindingSchema:
 
@@ -36,7 +35,7 @@ class TestFindingSchema:
             rule_id="sql-injection",
         )
         assert f.fingerprint
-        assert len(f.fingerprint) == 16
+        assert len(f.fingerprint) == 64
 
     def test_same_inputs_produce_same_fingerprint(self):
         kwargs = dict(
@@ -93,11 +92,16 @@ class TestFindingSchema:
         assert parsed["scanner"] == "checkov"
 
 
-# =========================================================================
-# SARIF parser tests
-# =========================================================================
-
 class TestSarifParser:
+
+    def test_discovers_gitleaks_sarif_report(self, tmp_path):
+        (tmp_path / "gitleaks-results.sarif").write_text(
+            '{"version":"2.1.0","runs":[]}', encoding="utf-8"
+        )
+
+        reports = discover_reports(str(tmp_path))
+
+        assert reports["gitleaks-results.sarif"]["parser"] == "sarif"
 
     def test_parse_semgrep_sarif(self):
         findings = parse_sarif(str(FIXTURES / "semgrep-results.sarif"))
@@ -122,6 +126,37 @@ class TestSarifParser:
         assert findings[0].finding_type == "iac"
         assert findings[0].rule_id == "CKV_K8S_43"
 
+    def test_parse_gitleaks_sarif(self):
+        payload = {
+            "version": "2.1.0",
+            "runs": [{
+                "tool": {"driver": {"name": "Gitleaks", "rules": []}},
+                "results": [{
+                    "ruleId": "generic-api-key",
+                    "level": "warning",
+                    "message": {"text": "Potential secret detected: [REDACTED]"},
+                    "locations": [{"physicalLocation": {
+                        "artifactLocation": {"uri": "config/settings.env"},
+                        "region": {"startLine": 4},
+                    }}],
+                }],
+            }],
+        }
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".sarif", delete=False) as handle:
+            json.dump(payload, handle)
+            path = handle.name
+        try:
+            findings = parse_sarif(path)
+        finally:
+            os.unlink(path)
+
+        assert len(findings) == 1
+        assert findings[0].scanner == "gitleaks"
+        assert findings[0].finding_type == "secret"
+        assert findings[0].severity == "high"
+        assert findings[0].file_path == "config/settings.env"
+        assert "[REDACTED]" in findings[0].title
+
     def test_parse_missing_file(self):
         findings = parse_sarif("/nonexistent/path.sarif")
         assert findings == []
@@ -132,9 +167,9 @@ class TestSarifParser:
         ) as f:
             f.write("not valid json{{{")
             f.flush()
-            findings = parse_sarif(f.name)
+            with pytest.raises(ValueError, match="Failed to parse SARIF"):
+                parse_sarif(f.name)
         os.unlink(f.name)
-        assert findings == []
 
     def test_parse_null_metadata_fields(self):
         payload = {
@@ -155,10 +190,28 @@ class TestSarifParser:
         assert findings[0].severity == "critical"
         assert findings[0].remediation == ""
 
+    def test_strips_file_uri_prefix_from_sarif_location(self):
+        payload = {
+            "version": "2.1.0",
+            "runs": [{
+                "tool": {"driver": {"name": "Semgrep", "rules": []}},
+                "results": [{
+                    "ruleId": "js.xss",
+                    "message": {"text": "Unsafe DOM write"},
+                    "locations": [{"physicalLocation": {
+                        "artifactLocation": {"uri": "file:///src/routes/user%20page.ts"},
+                        "region": {"startLine": 12},
+                    }}],
+                }],
+            }],
+        }
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".sarif", delete=False) as f:
+            json.dump(payload, f)
+            f.flush()
+            findings = parse_sarif(f.name)
+        os.unlink(f.name)
+        assert findings[0].file_path == "src/routes/user page.ts"
 
-# =========================================================================
-# Gitleaks parser tests
-# =========================================================================
 
 class TestGitleaksParser:
 
@@ -170,12 +223,31 @@ class TestGitleaksParser:
         assert findings[0].severity == "high"
         assert findings[0].rule_id == "generic-api-key"
 
+    def test_respects_explicit_gitleaks_severity(self):
+        payload = [{
+            "RuleID": "private-key",
+            "Description": "RSA private key",
+            "File": "config/key.pem",
+            "StartLine": 1,
+            "Severity": "critical",
+            "Match": "BEGIN RSA PRIVATE KEY",
+        }]
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False) as handle:
+            json.dump(payload, handle)
+            path = handle.name
+        try:
+            findings = parse_gitleaks(path)
+        finally:
+            os.unlink(path)
+        assert len(findings) == 1
+        assert findings[0].severity == "critical"
+
     def test_secrets_are_redacted(self):
         findings = parse_gitleaks(str(FIXTURES / "gitleaks-report.json"))
         for f in findings:
             if f.raw_evidence:
                 assert "AKIAIOSFODNN7EXAMPLE" not in f.raw_evidence
-                assert "***" in f.raw_evidence
+                assert "[REDACTED]" in f.raw_evidence
 
     def test_parse_missing_file(self):
         findings = parse_gitleaks("/nonexistent/report.json")
@@ -191,10 +263,14 @@ class TestGitleaksParser:
         os.unlink(f.name)
         assert findings == []
 
+    def test_parse_invalid_json_fails(self):
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False) as handle:
+            handle.write("{ invalid")
+            handle.flush()
+            with pytest.raises(ValueError, match="Failed to parse Gitleaks"):
+                parse_gitleaks(handle.name)
+        os.unlink(handle.name)
 
-# =========================================================================
-# Deduplication tests
-# =========================================================================
 
 class TestDeduplication:
 
@@ -244,10 +320,6 @@ class TestDeduplication:
     def test_empty_list(self):
         assert deduplicate([]) == []
 
-
-# =========================================================================
-# SQLite store tests
-# =========================================================================
 
 class TestFindingsStore:
 
@@ -372,3 +444,58 @@ class TestFindingsStore:
             assert nested_out.is_file()
             data = json.loads(nested_out.read_text(encoding="utf-8"))
             assert len(data) == 6
+
+
+class TestNormalizerCLI:
+
+    def test_default_run_id_scopes_each_scan(self, tmp_path, monkeypatch):
+        import sqlite3
+
+        empty_reports = tmp_path / "empty-reports"
+        empty_reports.mkdir()
+        db_path = tmp_path / "findings.db"
+        export_path = tmp_path / "findings.json"
+        arguments = [
+            "normalizer",
+            "--reports-dir", str(FIXTURES),
+            "--db", str(db_path),
+            "--export-json", str(export_path),
+        ]
+        monkeypatch.setattr(sys, "argv", arguments)
+        normalizer_main()
+        assert len(json.loads(export_path.read_text(encoding="utf-8"))) == 6
+
+        arguments[2] = str(empty_reports)
+        normalizer_main()
+
+        assert json.loads(export_path.read_text(encoding="utf-8")) == []
+        with sqlite3.connect(db_path) as connection:
+            run_ids = connection.execute(
+                "SELECT DISTINCT run_id FROM findings"
+            ).fetchall()
+        assert len(run_ids) == 1
+        assert run_ids[0][0]
+
+    def test_empty_reports_write_an_empty_json_export(self, tmp_path, monkeypatch):
+        reports = tmp_path / "reports"
+        reports.mkdir()
+        export_path = tmp_path / "findings.json"
+        monkeypatch.setattr(sys, "argv", [
+            "normalizer",
+            "--reports-dir", str(reports),
+            "--db", str(tmp_path / "findings.db"),
+            "--run-id", "run-empty",
+            "--export-json", str(export_path),
+        ])
+
+        normalizer_main()
+
+        assert json.loads(export_path.read_text(encoding="utf-8")) == []
+
+    def test_missing_reports_directory_fails(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(sys, "argv", [
+            "normalizer",
+            "--reports-dir", str(tmp_path / "missing"),
+        ])
+        with pytest.raises(FileNotFoundError, match="Reports directory does not exist"):
+            normalizer_main()

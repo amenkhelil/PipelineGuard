@@ -87,36 +87,37 @@ class FindingsStore:
         skipped = 0
 
         for finding in findings:
-            try:
-                self._conn.execute(
-                    """INSERT INTO findings
-                    (fingerprint, scanner, finding_type, severity, title,
-                     description, file_path, line_start, line_end, rule_id,
-                     cwe, cve, confidence, raw_evidence, remediation,
-                     timestamp, run_id)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                    (
-                        finding.fingerprint,
-                        finding.scanner,
-                        finding.finding_type,
-                        finding.severity,
-                        finding.title,
-                        finding.description,
-                        finding.file_path,
-                        finding.line_start,
-                        finding.line_end,
-                        finding.rule_id,
-                        finding.cwe,
-                        finding.cve,
-                        finding.confidence,
-                        finding.raw_evidence,
-                        finding.remediation,
-                        finding.timestamp,
-                        run_id,
-                    ),
-                )
+            cursor = self._conn.execute(
+                """INSERT INTO findings
+                (fingerprint, scanner, finding_type, severity, title,
+                 description, file_path, line_start, line_end, rule_id,
+                 cwe, cve, confidence, raw_evidence, remediation,
+                 timestamp, run_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(fingerprint, run_id) DO NOTHING""",
+                (
+                    finding.fingerprint,
+                    finding.scanner,
+                    finding.finding_type,
+                    finding.severity,
+                    finding.title,
+                    finding.description,
+                    finding.file_path,
+                    finding.line_start,
+                    finding.line_end,
+                    finding.rule_id,
+                    finding.cwe,
+                    finding.cve,
+                    finding.confidence,
+                    finding.raw_evidence,
+                    finding.remediation,
+                    finding.timestamp,
+                    run_id,
+                ),
+            )
+            if cursor.rowcount:
                 inserted += 1
-            except sqlite3.IntegrityError:
+            else:
                 skipped += 1
 
         self._conn.commit()

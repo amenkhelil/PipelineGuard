@@ -1,9 +1,10 @@
-"""Parser for SARIF-format reports (Semgrep, Trivy, Checkov)."""
+"""Parser for SARIF-format reports (Gitleaks, Semgrep, Trivy, Checkov)."""
 
 import json
 import logging
 from pathlib import Path
 from typing import List
+from urllib.parse import unquote
 
 from normalizer.schema import Finding, Severity
 
@@ -26,6 +27,9 @@ TRIVY_SEVERITY_MAP = {
 
 def _extract_severity(result: dict, tool_name: str, rule: dict = None) -> str:
     """Extract severity from a SARIF result entry."""
+    if tool_name == "gitleaks":
+        return Severity.HIGH.value
+
     rule_level = (rule or {}).get("defaultConfiguration", {}).get("level")
     level = result.get("level") or rule_level or "warning"
     base = SARIF_SEVERITY_MAP.get(level, Severity.UNKNOWN.value)
@@ -63,7 +67,13 @@ def _extract_location(result: dict) -> tuple:
 
     physical = locations[0].get("physicalLocation", {})
     artifact = physical.get("artifactLocation", {})
-    file_path = artifact.get("uri", "")
+    file_path = unquote(artifact.get("uri", ""))
+    if file_path.startswith("file://localhost/"):
+        file_path = file_path[len("file://localhost/"):]
+    elif file_path.startswith("file:///"):
+        file_path = file_path[len("file:///"):]
+    elif file_path.startswith("file://"):
+        file_path = file_path[len("file://"):]
 
     region = physical.get("region", {})
     line_start = region.get("startLine", 0)
@@ -126,6 +136,8 @@ def _detect_tool_and_type(run: dict) -> tuple:
 
     if "semgrep" in tool_name:
         return "semgrep", "sast"
+    elif "gitleaks" in tool_name:
+        return "gitleaks", "secret"
     elif "trivy" in tool_name:
         return "trivy", "sca"
     elif "checkov" in tool_name:
@@ -152,13 +164,18 @@ def parse_sarif(file_path: str) -> List[Finding]:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (json.JSONDecodeError, UnicodeDecodeError) as exc:
-        logger.error("Failed to parse SARIF file %s: %s", file_path, exc)
-        return []
+        raise ValueError(f"Failed to parse SARIF file {file_path}: {exc}") from exc
 
+    if not isinstance(data, dict):
+        raise ValueError(f"SARIF report must be a JSON object: {file_path}")
     findings = []
     runs = data.get("runs", [])
+    if not isinstance(runs, list):
+        raise ValueError(f"SARIF 'runs' field must be an array: {file_path}")
 
     for run in runs:
+        if not isinstance(run, dict):
+            raise ValueError(f"SARIF runs must be JSON objects: {file_path}")
         tool_name, finding_type = _detect_tool_and_type(run)
         rules = run.get("tool", {}).get("driver", {}).get("rules", [])
         results = run.get("results", [])

@@ -65,7 +65,7 @@ class Finding:
             f"{self.finding_type}:{self.rule_id}:{self.file_path}:"
             f"{self.line_start}:{self.cwe}:{self.cve}"
         )
-        return hashlib.sha256(key.encode()).hexdigest()[:16]
+        return hashlib.sha256(key.encode()).hexdigest()
 
     def to_dict(self) -> dict:
         return asdict(self)

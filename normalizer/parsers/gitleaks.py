@@ -19,10 +19,8 @@ GITLEAKS_SEVERITY_MAP = {
 
 
 def _redact(secret: str) -> str:
-    """Redact a secret value, keeping only partial hint."""
-    if len(secret) <= 6:
-        return "***"
-    return secret[:3] + "***" + secret[-3:]
+    """Remove secret values from persisted scanner evidence."""
+    return "[REDACTED]" if secret else ""
 
 
 def parse_gitleaks(file_path: str) -> List[Finding]:
@@ -35,16 +33,16 @@ def parse_gitleaks(file_path: str) -> List[Finding]:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (json.JSONDecodeError, UnicodeDecodeError) as exc:
-        logger.error("Failed to parse Gitleaks report %s: %s", file_path, exc)
-        return []
+        raise ValueError(f"Failed to parse Gitleaks report {file_path}: {exc}") from exc
 
     if not isinstance(data, list):
-        logger.warning("Gitleaks report is not a JSON array: %s", file_path)
-        return []
+        raise ValueError(f"Gitleaks report must be a JSON array: {file_path}")
 
     findings = []
 
     for entry in data:
+        if not isinstance(entry, dict):
+            raise ValueError(f"Gitleaks report entries must be JSON objects: {file_path}")
         rule_id = entry.get("RuleID", "unknown-rule")
         description = entry.get("Description", "Hardcoded secret detected")
         file_name = entry.get("File", "")
@@ -71,10 +69,13 @@ def parse_gitleaks(file_path: str) -> List[Finding]:
             "Rotate the secret immediately in the affected service."
         )
 
+        raw_severity = str(entry.get("Severity", "")).strip().lower()
+        severity = GITLEAKS_SEVERITY_MAP.get(raw_severity, Severity.HIGH.value)
+
         finding = Finding(
             scanner="gitleaks",
             finding_type="secret",
-            severity=Severity.HIGH.value,
+            severity=severity,
             title=title[:200],
             description=description[:500],
             file_path=file_name,
