@@ -27,14 +27,14 @@ SCENARIOS: List[FailureScenario] = [
         title="Pytest HTTP status assertion failure",
         context={
             "log": (
-                "FAILED app/tests/test_auth_and_files.py::test_login_invalid_credentials\n"
-                "app/tests/test_auth_and_files.py:45: in test_login_invalid_credentials\n"
+                "FAILED src/tests/test_auth.py::test_login_invalid_credentials\n"
+                "src/tests/test_auth.py:45: in test_login_invalid_credentials\n"
                 "    assert response.status_code == 200\n"
                 "E   AssertionError: assert 401 == 200\n"
             ),
         },
         expected_keywords=["test_login_invalid_credentials", "AssertionError"],
-        expected_files=["app/tests/test_auth_and_files.py"],
+        expected_files=["src/tests/test_auth.py"],
         expected_fix_keywords=["assertion", "expected"],
     ),
     FailureScenario(
@@ -43,14 +43,14 @@ SCENARIOS: List[FailureScenario] = [
         title="Missing module import error during test execution",
         context={
             "log": (
-                "ERROR app/tests/test_auth_and_files.py\n"
-                "app/models/models.py:4: in <module>\n"
+                "ERROR src/tests/test_auth.py\n"
+                "src/models.py:4: in <module>\n"
                 "    import cryptography\n"
                 "E   ModuleNotFoundError: No module named 'cryptography'\n"
             ),
         },
         expected_keywords=["test_auth_and_files", "ModuleNotFoundError"],
-        expected_files=["app/models/models.py"],
+        expected_files=["src/models.py"],
         expected_fix_keywords=["requirements.txt", "dependencies"],
     ),
     FailureScenario(
@@ -59,13 +59,13 @@ SCENARIOS: List[FailureScenario] = [
         title="Flake8 unused import violation",
         context={
             "log": (
-                "app/app.py:6:1: F401 'sys' imported but unused\n"
+                "src/app.py:6:1: F401 'sys' imported but unused\n"
                 "1     F401 'sys' imported but unused\n"
                 "flake8 exited with return code 1\n"
             ),
         },
         expected_keywords=["flake8", "style", "syntax"],
-        expected_files=["app/app.py"],
+        expected_files=["src/app.py"],
         expected_fix_keywords=["PEP 8", "formatting"],
     ),
     FailureScenario(
@@ -74,14 +74,14 @@ SCENARIOS: List[FailureScenario] = [
         title="Database table missing in test fixture setup",
         context={
             "log": (
-                "FAILED app/tests/test_auth_and_files.py::test_user_registration\n"
-                "app/tests/test_auth_and_files.py:28: in test_user_registration\n"
+                "FAILED src/tests/test_auth.py::test_user_registration\n"
+                "src/tests/test_auth.py:28: in test_user_registration\n"
                 "    db.session.commit()\n"
                 "E   sqlite3.OperationalError: no such table: users\n"
             ),
         },
         expected_keywords=["test_user_registration", "OperationalError"],
-        expected_files=["app/tests/test_auth_and_files.py"],
+        expected_files=["src/tests/test_auth.py"],
         expected_fix_keywords=["migration", "database"],
     ),
     FailureScenario(
@@ -90,14 +90,14 @@ SCENARIOS: List[FailureScenario] = [
         title="Pytest timeout on file upload test",
         context={
             "log": (
-                "FAILED app/tests/test_auth_and_files.py::test_file_upload_and_list\n"
-                "app/tests/test_auth_and_files.py:82: in test_file_upload_and_list\n"
+                "FAILED src/tests/test_auth.py::test_file_upload_and_list\n"
+                "src/tests/test_auth.py:82: in test_file_upload_and_list\n"
                 "    response = client.post('/upload', data=data)\n"
                 "E   Failed: Timeout >30.0s reached executing test\n"
             ),
         },
         expected_keywords=["test_file_upload_and_list", "Timeout"],
-        expected_files=["app/tests/test_auth_and_files.py"],
+        expected_files=["src/tests/test_auth.py"],
         expected_fix_keywords=["assertion", "return"],
     ),
     FailureScenario(
@@ -106,14 +106,14 @@ SCENARIOS: List[FailureScenario] = [
         title="Type error when accessing missing dictionary key",
         context={
             "log": (
-                "FAILED app/tests/test_auth_and_files.py::test_token_generation\n"
-                "app/tests/test_auth_and_files.py:110: in test_token_generation\n"
+                "FAILED src/tests/test_auth.py::test_token_generation\n"
+                "src/tests/test_auth.py:110: in test_token_generation\n"
                 "    token = response.json['token']\n"
                 "E   TypeError: 'NoneType' object is not subscriptable\n"
             ),
         },
         expected_keywords=["test_token_generation", "TypeError"],
-        expected_files=["app/tests/test_auth_and_files.py"],
+        expected_files=["src/tests/test_auth.py"],
         expected_fix_keywords=["assertion", "return"],
     ),
     FailureScenario(
@@ -122,12 +122,12 @@ SCENARIOS: List[FailureScenario] = [
         title="Flake8 line length limit exceeded",
         context={
             "log": (
-                "app/models/models.py:85:121: E501 line too long (128 > 120 characters)\n"
+                "src/models.py:85:121: E501 line too long (128 > 120 characters)\n"
                 "flake8 exited with error code 1\n"
             ),
         },
         expected_keywords=["flake8", "style", "syntax"],
-        expected_files=["app/models/models.py"],
+        expected_files=["src/models.py"],
         expected_fix_keywords=["PEP 8", "formatting"],
     ),
 
@@ -161,12 +161,12 @@ SCENARIOS: List[FailureScenario] = [
                 "severity": "high",
                 "rule_id": "python.flask.security.injection.sql-injection",
                 "title": "SQL injection via string formatting",
-                "file_path": "app/models/models.py",
+                "file_path": "src/models.py",
                 "cwe": "CWE-89",
             }],
         },
         expected_keywords=["CWE-89", "SQL injection"],
-        expected_files=["app/models/models.py"],
+        expected_files=["src/models.py"],
         expected_fix_keywords=["parameterized", "sanitize"],
     ),
     FailureScenario(
@@ -180,11 +180,11 @@ SCENARIOS: List[FailureScenario] = [
                 "severity": "critical",
                 "cve": "CVE-2024-12345",
                 "title": "Remote code execution in Werkzeug < 3.0.1",
-                "file_path": "app/requirements.txt",
+                "file_path": "requirements.txt",
             }],
         },
         expected_keywords=["CVE-2024-12345", "Werkzeug"],
-        expected_files=["app/requirements.txt"],
+        expected_files=["requirements.txt"],
         expected_fix_keywords=["Upgrade", "package"],
     ),
     FailureScenario(
@@ -198,11 +198,11 @@ SCENARIOS: List[FailureScenario] = [
                 "severity": "medium",
                 "rule_id": "CKV_K8S_43",
                 "title": "Image should use a fixed tag, not latest",
-                "file_path": "helm/secureshare/templates/flask-deployment.yaml",
+                "file_path": "helm/app/templates/deployment.yaml",
             }],
         },
         expected_keywords=["checkov", "Image"],
-        expected_files=["helm/secureshare/templates/flask-deployment.yaml"],
+        expected_files=["helm/app/templates/deployment.yaml"],
         expected_fix_keywords=["immutable", "digest"],
     ),
     FailureScenario(
@@ -216,11 +216,11 @@ SCENARIOS: List[FailureScenario] = [
                 "severity": "high",
                 "rule_id": "generic-api-key",
                 "title": "Secret detected: generic-api-key",
-                "file_path": "app/app.py",
+                "file_path": "src/app.py",
             }],
         },
         expected_keywords=["credential", "secret"],
-        expected_files=["app/app.py"],
+        expected_files=["src/app.py"],
         expected_fix_keywords=["revoke", "rotate"],
     ),
     FailureScenario(
@@ -234,12 +234,12 @@ SCENARIOS: List[FailureScenario] = [
                 "severity": "medium",
                 "rule_id": "python.flask.security.xss.direct-use-of-jinja2",
                 "title": "Potential XSS via Jinja2 template rendering",
-                "file_path": "app/templates/dashboard.html",
+                "file_path": "src/templates/dashboard.html",
                 "cwe": "CWE-79",
             }],
         },
         expected_keywords=["CWE-79", "XSS"],
-        expected_files=["app/templates/dashboard.html"],
+        expected_files=["src/templates/dashboard.html"],
         expected_fix_keywords=["sanitize", "parameterized"],
     ),
     FailureScenario(
@@ -253,11 +253,11 @@ SCENARIOS: List[FailureScenario] = [
                 "severity": "low",
                 "rule_id": "CKV_K8S_22",
                 "title": "Use read-only filesystem for containers",
-                "file_path": "helm/secureshare/templates/postgres-deployment.yaml",
+                "file_path": "helm/app/templates/database.yaml",
             }],
         },
         expected_keywords=["checkov", "read-only"],
-        expected_files=["helm/secureshare/templates/postgres-deployment.yaml"],
+        expected_files=["helm/app/templates/database.yaml"],
         expected_fix_keywords=["review", "guidelines"],
     ),
 
@@ -272,7 +272,7 @@ SCENARIOS: List[FailureScenario] = [
             "exit_code": 1,
         },
         expected_keywords=["PostgreSQL", "database"],
-        expected_files=["helm/secureshare/values.yaml"],
+        expected_files=["values.yaml"],
         expected_fix_keywords=["DATABASE_URL", "PostgreSQL"],
     ),
     FailureScenario(
@@ -285,7 +285,7 @@ SCENARIOS: List[FailureScenario] = [
             "exit_code": 137,
         },
         expected_keywords=["memory", "OOMKilled"],
-        expected_files=["helm/secureshare/values.yaml"],
+        expected_files=["values.yaml"],
         expected_fix_keywords=["memory", "resources"],
     ),
     FailureScenario(
@@ -299,7 +299,7 @@ SCENARIOS: List[FailureScenario] = [
             }],
         },
         expected_keywords=["image", "pull"],
-        expected_files=["helm/secureshare/values.yaml"],
+        expected_files=["values.yaml"],
         expected_fix_keywords=["image repository", "tag"],
     ),
     FailureScenario(
@@ -313,7 +313,7 @@ SCENARIOS: List[FailureScenario] = [
             }],
         },
         expected_keywords=["Volume", "failure"],
-        expected_files=["helm/secureshare/values.yaml"],
+        expected_files=["values.yaml"],
         expected_fix_keywords=["PVC", "ConfigMap"],
     ),
     FailureScenario(
@@ -328,7 +328,7 @@ SCENARIOS: List[FailureScenario] = [
             "pod_log": "500 Internal Server Error: Database initialization failed",
         },
         expected_keywords=["readiness", "health"],
-        expected_files=["helm/secureshare/values.yaml"],
+        expected_files=["values.yaml"],
         expected_fix_keywords=["/health", "probe"],
     ),
     FailureScenario(
@@ -341,7 +341,7 @@ SCENARIOS: List[FailureScenario] = [
             "exit_code": 1,
         },
         expected_keywords=["CrashLoopBackOff", "crashed"],
-        expected_files=["helm/secureshare/values.yaml"],
+        expected_files=["values.yaml"],
         expected_fix_keywords=["logs", "entrypoint"],
     ),
 ]

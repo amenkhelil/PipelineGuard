@@ -164,7 +164,7 @@ def main():
     )
     parser.add_argument(
         "--provider",
-        choices=["fallback", "ollama"],
+        choices=["fallback", "auto", "ollama"],
         default="fallback",
         help="LLM provider mode used during benchmark execution",
     )

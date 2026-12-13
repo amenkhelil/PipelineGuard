@@ -24,13 +24,13 @@
           "severity": "high",
           "rule_id": "python.command-injection",
           "title": "User input reaches subprocess execution",
-          "file_path": "app/worker.py",
+          "file_path": "src/worker.py",
           "cwe": "CWE-78"
         }
       ]
     },
     "expected_keywords": ["CWE-78", "subprocess"],
-    "expected_files": ["app/worker.py"],
+    "expected_files": ["src/worker.py"],
     "expected_fix_keywords": ["sanitize", "parameterized"]
   },
   {
@@ -47,7 +47,7 @@
       "exit_code": 137
     },
     "expected_keywords": ["memory", "OOMKilled"],
-    "expected_files": ["helm/secureshare/values.yaml"],
+    "expected_files": ["values.yaml"],
     "expected_fix_keywords": ["memory", "resources"]
   },
   {
@@ -83,7 +83,7 @@
       ]
     },
     "expected_keywords": ["image", "pull"],
-    "expected_files": ["helm/secureshare/values.yaml"],
+    "expected_files": ["values.yaml"],
     "expected_fix_keywords": ["image repository", "tag"]
   },
   {
