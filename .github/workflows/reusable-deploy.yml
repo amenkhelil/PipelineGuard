@@ -8,135 +8,232 @@ on:
     inputs:
       chart-path:
         description: "Path to Helm chart directory"
-        required: false
+        required: true
         type: string
-        default: "helm/secureshare"
       app-directory:
         description: "Path to application directory containing Dockerfile"
         required: false
         type: string
-        default: "app"
+        default: "."
       image-name:
         description: "Container image repository name"
-        required: false
+        required: true
         type: string
-        default: "ghcr.io/amenkhelil/pipelineguard-app"
       namespace:
         description: "Target Kubernetes namespace"
         required: false
         type: string
-        default: "secure-share"
+        default: "app-ci"
       release-name:
         description: "Helm release name"
         required: false
         type: string
-        default: "secureshare"
+        default: "app"
       service-name:
         description: "Kubernetes Service name to verify and scan"
-        required: false
+        required: true
         type: string
-        default: "secureshare-flask"
       service-port:
         description: "Kubernetes Service port"
         required: false
         type: string
-        default: "5000"
+        default: "8080"
       health-path:
         description: "HTTP health check path"
         required: false
         type: string
         default: "/health"
+      helm-values-file:
+        description: "Optional Helm values file path for CI deployment"
+        required: false
+        type: string
+        default: ""
+      image-repository-key:
+        description: "Helm value key for container image repository"
+        required: false
+        type: string
+        default: "image.repository"
+      image-tag-key:
+        description: "Helm value key for container image tag"
+        required: false
+        type: string
+        default: "image.tag"
+      pull-policy-key:
+        description: "Helm value key for container image pullPolicy"
+        required: false
+        type: string
+        default: "image.pullPolicy"
       run-dast:
-        description: "Whether to run OWASP ZAP DAST scan against deployed service"
+        description: "Run OWASP ZAP baseline DAST scan against deployed service"
         required: false
         type: boolean
         default: true
+    secrets:
+      HELM_SET_OVERRIDES:
+        description: "Optional newline-separated key=value Helm overrides for CI"
+        required: false
 
 jobs:
-  # 1. Helm lint and template check
   helm-lint:
     name: "Helm Chart Lint"
     runs-on: ubuntu-latest
     steps:
       - name: Checkout source code
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Helm
-        uses: azure/setup-helm@b9e51907a09c216f16ebe8536097933489208112 # v4.3.0
-        with:
-          version: "v3.14.0"
-
-      - name: Run Helm Lint
+        env:
+          HELM_VERSION: v3.14.0
         run: |
-          helm lint ${{ inputs.chart-path }}
+          archive="$RUNNER_TEMP/helm-$HELM_VERSION-linux-amd64.tar.gz"
+          curl --fail --silent --show-error --location --retry 3 \
+            "https://get.helm.sh/helm-$HELM_VERSION-linux-amd64.tar.gz" \
+            --output "$archive"
+          curl --fail --silent --show-error --location --retry 3 \
+            "https://get.helm.sh/helm-$HELM_VERSION-linux-amd64.tar.gz.sha256sum" \
+            --output "$RUNNER_TEMP/helm.sha256sum"
+          (cd "$RUNNER_TEMP" && sha256sum --check helm.sha256sum)
+          tar -xzf "$archive" -C "$RUNNER_TEMP"
+          sudo install -m 0755 "$RUNNER_TEMP/linux-amd64/helm" /usr/local/bin/helm
 
-      - name: Template Render Check
+      - name: Run Helm lint and template check
+        env:
+          CHART_PATH: ${{ inputs.chart-path }}
+          HELM_VALUES_FILE: ${{ inputs.helm-values-file }}
+          HELM_SET_OVERRIDES: ${{ secrets.HELM_SET_OVERRIDES }}
         run: |
-          helm template test-release ${{ inputs.chart-path }} > rendered-manifests.yaml
-          head -n 40 rendered-manifests.yaml
+          set -o pipefail
+          args=()
+          if [ -n "$HELM_VALUES_FILE" ]; then
+            args+=(-f "$HELM_VALUES_FILE")
+          fi
+          while IFS= read -r line; do
+            line="${line%$'\r'}"
+            line="${line#"${line%%[![:space:]]*}"}"
+            line="${line%"${line##*[![:space:]]}"}"
+            if [ -n "$line" ] && [[ "$line" != \#* ]] && [[ "$line" == *=* ]]; then
+              args+=(--set "$line")
+            fi
+          done <<< "$HELM_SET_OVERRIDES"
+          {
+            helm lint "$CHART_PATH" "${args[@]}"
+            helm template test-release "$CHART_PATH" "${args[@]}" > /dev/null
+          } 2>&1 | tee helm-lint.log
 
-      - name: Upload Rendered Manifests Artifact
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - name: Upload Helm lint failure log
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: rendered-k8s-manifests
-          path: rendered-manifests.yaml
+          name: helm-lint-diagnostics
+          path: helm-lint.log
+          if-no-files-found: ignore
           retention-days: 7
 
-  # 2. Ephemeral kind deploy, health check, and OWASP ZAP DAST
   deploy-kind:
     name: "Ephemeral Cluster Deploy, Verify & DAST"
     runs-on: ubuntu-latest
     needs: [helm-lint]
     steps:
       - name: Checkout source code
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@b5ca514318bd6ebac0fb2aedd5d36ec1b5c232a2 # v3.10.0
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
 
       - name: Set up Helm
-        uses: azure/setup-helm@b9e51907a09c216f16ebe8536097933489208112 # v4.3.0
-        with:
-          version: "v3.14.0"
+        env:
+          HELM_VERSION: v3.14.0
+        run: |
+          archive="$RUNNER_TEMP/helm-$HELM_VERSION-linux-amd64.tar.gz"
+          curl --fail --silent --show-error --location --retry 3 \
+            "https://get.helm.sh/helm-$HELM_VERSION-linux-amd64.tar.gz" \
+            --output "$archive"
+          curl --fail --silent --show-error --location --retry 3 \
+            "https://get.helm.sh/helm-$HELM_VERSION-linux-amd64.tar.gz.sha256sum" \
+            --output "$RUNNER_TEMP/helm.sha256sum"
+          (cd "$RUNNER_TEMP" && sha256sum --check helm.sha256sum)
+          tar -xzf "$archive" -C "$RUNNER_TEMP"
+          sudo install -m 0755 "$RUNNER_TEMP/linux-amd64/helm" /usr/local/bin/helm
 
-      - name: Create kind Cluster
-        uses: helm/kind-action@a1b0e391336a6ee6713a0583f8c6240d70863de3 # v1.12.0
+      - name: Create kind cluster
+        uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
         with:
           cluster_name: pipelineguard-cluster
+          version: v0.26.0
+          kubectl_version: v1.31.4
           wait: 120s
 
-      - name: Build Local Application Image
+      - name: Build local application image
+        env:
+          APP_DIRECTORY: ${{ inputs.app-directory }}
+          IMAGE_NAME: ${{ inputs.image-name }}
         run: |
-          docker build \
-            -t ${{ inputs.image-name }}:test \
-            ${{ inputs.app-directory }}
+          docker build -t "$IMAGE_NAME:test" "$APP_DIRECTORY"
 
-      - name: Load Image into kind Cluster
+      - name: Load image into kind cluster
+        env:
+          IMAGE_NAME: ${{ inputs.image-name }}
         run: |
-          kind load docker-image ${{ inputs.image-name }}:test --name pipelineguard-cluster
+          kind load docker-image "$IMAGE_NAME:test" --name pipelineguard-cluster
 
-      - name: Deploy via Helm to kind Cluster
+      - name: Deploy via Helm to kind cluster
+        env:
+          CHART_PATH: ${{ inputs.chart-path }}
+          IMAGE_NAME: ${{ inputs.image-name }}
+          NAMESPACE: ${{ inputs.namespace }}
+          RELEASE_NAME: ${{ inputs.release-name }}
+          HELM_VALUES_FILE: ${{ inputs.helm-values-file }}
+          IMAGE_REPO_KEY: ${{ inputs.image-repository-key }}
+          IMAGE_TAG_KEY: ${{ inputs.image-tag-key }}
+          PULL_POLICY_KEY: ${{ inputs.pull-policy-key }}
+          HELM_SET_OVERRIDES: ${{ secrets.HELM_SET_OVERRIDES }}
         run: |
-          kubectl create namespace ${{ inputs.namespace }} --dry-run=client -o yaml | kubectl apply -f -
-          helm upgrade --install ${{ inputs.release-name }} ${{ inputs.chart-path }} \
-            --namespace ${{ inputs.namespace }} \
-            --set flask.image.repository=${{ inputs.image-name }} \
-            --set flask.image.tag=test \
-            --set flask.image.pullPolicy=Never \
+          args=()
+          if [ -n "$HELM_VALUES_FILE" ]; then
+            args+=(-f "$HELM_VALUES_FILE")
+          fi
+          if [ -n "$IMAGE_REPO_KEY" ]; then
+            args+=(--set-string "$IMAGE_REPO_KEY=$IMAGE_NAME")
+          fi
+          if [ -n "$IMAGE_TAG_KEY" ]; then
+            args+=(--set-string "$IMAGE_TAG_KEY=test")
+          fi
+          if [ -n "$PULL_POLICY_KEY" ]; then
+            args+=(--set-string "$PULL_POLICY_KEY=Never")
+          fi
+          while IFS= read -r line; do
+            line="${line%$'\r'}"
+            line="${line#"${line%%[![:space:]]*}"}"
+            line="${line%"${line##*[![:space:]]}"}"
+            if [ -n "$line" ] && [[ "$line" != \#* ]] && [[ "$line" == *=* ]]; then
+              args+=(--set "$line")
+            fi
+          done <<< "$HELM_SET_OVERRIDES"
+          kubectl create namespace "$NAMESPACE" --dry-run=client -o yaml | kubectl apply -f -
+          helm upgrade --install "$RELEASE_NAME" "$CHART_PATH" \
+            --namespace "$NAMESPACE" \
+            "${args[@]}" \
             --wait \
             --timeout 180s
 
-      - name: Verify Kubernetes Workload Status
+      - name: Verify Kubernetes workload status
+        env:
+          NAMESPACE: ${{ inputs.namespace }}
         run: |
-          kubectl get all -n ${{ inputs.namespace }}
-          kubectl get endpoints -n ${{ inputs.namespace }}
+          kubectl get all -n "$NAMESPACE"
+          kubectl get endpoints -n "$NAMESPACE"
 
-      - name: Start Port-Forward & Verify Health
+      - name: Start port-forward and verify health
+        env:
+          SERVICE_NAME: ${{ inputs.service-name }}
+          SERVICE_PORT: ${{ inputs.service-port }}
+          HEALTH_PATH: ${{ inputs.health-path }}
+          NAMESPACE: ${{ inputs.namespace }}
         run: |
-          kubectl port-forward --address 0.0.0.0 svc/${{ inputs.service-name }} ${{ inputs.service-port }}:${{ inputs.service-port }} -n ${{ inputs.namespace }} > port-forward.log 2>&1 &
+          kubectl port-forward "svc/$SERVICE_NAME" "$SERVICE_PORT:$SERVICE_PORT" -n "$NAMESPACE" > port-forward.log 2>&1 &
           echo "PF_PID=$!" >> "$GITHUB_ENV"
           for i in $(seq 1 15); do
-            if curl -sf "http://127.0.0.1:${{ inputs.service-port }}${{ inputs.health-path }}"; then
+            if curl -sf "http://127.0.0.1:$SERVICE_PORT$HEALTH_PATH"; then
               echo ""
               exit 0
             fi
@@ -145,25 +242,73 @@ jobs:
           cat port-forward.log
           exit 1
 
-      - name: Run OWASP ZAP Baseline Scan
+      - name: Run OWASP ZAP baseline scan
         if: inputs.run-dast
-        uses: zaproxy/action-baseline@7c4deb10e6261301961c86d65d54a516394f9aed # v0.14.0
+        uses: zaproxy/action-baseline@6c5a007541891231cd9e0ddec25d4f25c59c9874 # v0.15.0
         with:
           target: "http://127.0.0.1:${{ inputs.service-port }}/"
           rules_file_name: ""
           allow_issue_writing: false
           cmd_options: "-a -m 1 -I"
 
-      - name: Stop Port-Forward
+      - name: Collect Kubernetes diagnostics on failure
+        if: failure()
+        env:
+          NAMESPACE: ${{ inputs.namespace }}
+          CHART_PATH: ${{ inputs.chart-path }}
+        run: |
+          kubectl get events -n "$NAMESPACE" --sort-by='.lastTimestamp' -o json > k8s-events-raw.json || echo '{}' > k8s-events-raw.json
+          {
+            kubectl describe pods -n "$NAMESPACE" || true
+            kubectl logs -n "$NAMESPACE" --all-containers=true --tail=150 || true
+            kubectl logs -n "$NAMESPACE" --all-containers=true --previous --tail=150 || true
+          } > pod-logs.txt 2>&1
+          python3 - << 'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          events = []
+          try:
+              raw = json.loads(Path("k8s-events-raw.json").read_text(encoding="utf-8"))
+              for item in raw.get("items", []):
+                  events.append({
+                      "reason": item.get("reason", ""),
+                      "message": item.get("message", ""),
+                      "type": item.get("type", ""),
+                  })
+          except Exception:
+              pass
+
+          payload = {
+              "chart_path": os.environ.get("CHART_PATH", ""),
+              "events": events,
+              "pod_log": Path("pod-logs.txt").read_text(encoding="utf-8", errors="replace"),
+          }
+          Path("k8s-diagnostics.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
+          PY
+
+      - name: Stop port-forward
         if: always()
         run: |
           if [ -n "${PF_PID:-}" ]; then
             kill "$PF_PID" 2>/dev/null || true
           fi
 
-      - name: Upload DAST Report Artifacts
+      - name: Upload deployment diagnostics
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: deployment-diagnostics
+          path: |
+            k8s-diagnostics.json
+            pod-logs.txt
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Upload DAST report artifacts
         if: always() && inputs.run-dast
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: zap-dast-report
           path: |
