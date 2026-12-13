@@ -1,6 +1,4 @@
-# =============================================================================
 # PipelineGuard Root .gitignore
-# =============================================================================
 
 # Python & Bytecode
 __pycache__/
@@ -29,12 +27,6 @@ instance/
 *.db
 *.sqlite
 *.sqlite3
-
-# Uploaded User Files
-app/uploads/*
-!app/uploads/.gitkeep
-uploads/*
-!uploads/.gitkeep
 
 # Testing & Coverage
 .pytest_cache/

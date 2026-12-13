@@ -34,8 +34,8 @@ def _run_scenarios(orchestrator: TriageOrchestrator):
             "category": TriageCategory.CI.value,
             "context": {
                 "log": (
-                    "FAILED app/tests/test_auth_and_files.py::test_login_invalid_credentials\n"
-                    "app/tests/test_auth_and_files.py:45: in test_login_invalid_credentials\n"
+                    "FAILED tests/test_auth.py::test_login_invalid_credentials\n"
+                    "tests/test_auth.py:45: in test_login_invalid_credentials\n"
                     "    assert response.status_code == 200\n"
                     "E   AssertionError: assert 401 == 200\n"
                 )
@@ -51,7 +51,7 @@ def _run_scenarios(orchestrator: TriageOrchestrator):
                         "finding_type": "secret",
                         "severity": "critical",
                         "title": "GitHub Personal Access Token exposed in config",
-                        "file_path": "app/config.py",
+                        "file_path": "src/config.py",
                         "rule_id": "github-pat",
                         "line_start": 14,
                     }
@@ -62,10 +62,11 @@ def _run_scenarios(orchestrator: TriageOrchestrator):
             "name": "Scenario 3: Kubernetes Deployment (PostgreSQL CrashLoopBackOff)",
             "category": TriageCategory.DEPLOYMENT.value,
             "context": {
+                "chart_path": "charts/web-api",
                 "events": [
                     {
                         "reason": "CrashLoopBackOff",
-                        "message": "Back-off 5m0s restarting failed container secureshare-flask",
+                        "message": "Back-off 5m0s restarting failed container web-api",
                     }
                 ],
                 "pod_log": "psycopg2.OperationalError: connection to server at 'postgres' failed: Connection refused",
@@ -90,6 +91,9 @@ def _run_scenarios(orchestrator: TriageOrchestrator):
         print(f"  Inference Time:   {elapsed:.2f} ms")
         print(f"  Root Cause:       {result.root_cause}")
         print(f"  Suggested Fix:    {result.suggested_fix}")
+        if result.proposed_patch:
+            first_line = result.proposed_patch.splitlines()[0]
+            print(f"  Proposed Patch:   {first_line}")
         if result.files_to_inspect:
             print(f"  Files to Inspect: {', '.join(result.files_to_inspect)}")
 

@@ -25,26 +25,25 @@ PipelineGuard addresses both issues:
 
 ## Architecture
 
-1. **Reusable CI/Security/Deploy Workflows (`.github/workflows/`, `helm/`):**
-   - Lint, Pytest coverage, and optional SonarCloud gate (`reusable-ci.yml`)
-   - Multi-scanner security analysis (`Gitleaks`, `Semgrep`, `Trivy`, `Checkov`) (`reusable-security.yml`)
-   - Helm packaging validation, ephemeral `kind` rollout, and OWASP ZAP DAST (`reusable-deploy.yml`)
+1. **Reusable CI/Security/Deploy Workflows (`.github/workflows/`):**
+   - Stack-flexible CI runner (`reusable-ci.yml`): supports Python (`flake8`/`pytest` with XML coverage) or custom Node/Go/build toolchains via `setup-python`, `install-command`, `lint-command`, and `test-command`, plus optional SonarCloud scan.
+   - Multi-scanner security gate (`reusable-security.yml`): runs Gitleaks (secret detection), Semgrep (SAST with configurable `--config` rules), Trivy (SCA/dependencies), and optional Checkov (IaC/Kubernetes manifests when `k8s-directory` is provided).
+   - Helm & Kubernetes deployment validation (`reusable-deploy.yml`): lints a consumer Helm chart, builds its container image, deploys to an ephemeral `kind` cluster, captures Kubernetes events and pod logs (`k8s-diagnostics.json`) on failure, and optionally runs an OWASP ZAP baseline DAST scan.
+   - End-to-end composer (`reusable-pipeline.yml`): chains CI, security scanning, optional Kubernetes deployment (`deploy-enabled`), and automated failure triage across all stages.
 2. **Findings Normalizer (`normalizer/`):**
    - Ingests SARIF and Gitleaks JSON reports, redacts secrets, deduplicates via SHA-256 fingerprints, and writes to SQLite WAL.
 3. **Failure Triage Engine (`agents/`):**
-   - Orchestrates three read-only domain agents (`ci`, `security`, `deployment`) using local Ollama (`qwen2.5-coder:3b`) with deterministic fallback.
-   - Persists diagnoses in SQLite (`TRIAGE_DB_PATH`) or PostgreSQL (`TRIAGE_DATABASE_URL`) under a human-approval state machine (`PENDING_APPROVAL` -> `APPROVED` / `REJECTED`).
-   - Publishes summaries into `$GITHUB_STEP_SUMMARY` and PR comments via `triage-approval.yml`, alongside a local `/review` HTTP interface.
+   - Orchestrates three read-only domain agents (`ci`, `security`, `deployment`) using local Ollama (`qwen2.5-coder:3b`) with deterministic multi-stack fallback.
+   - Persists diagnoses and optional `proposed_patch` snippets in SQLite (`TRIAGE_DB_PATH`) or PostgreSQL (`TRIAGE_DATABASE_URL`) under a human-approval state machine (`PENDING_APPROVAL` -> `APPROVED` / `REJECTED`).
+   - Publishes summaries into `$GITHUB_STEP_SUMMARY` and PR comments via `triage-approval.yml` (revealing remediations and proposed patches only after explicit approval), alongside a local `/review` HTTP interface.
 
 ---
 
-## Separation of Concerns: PipelineGuard vs Target Workload (`app/`)
+## Standalone Repository Scope
 
-This repository contains both the tooling framework and a target sample application:
-- **`app/` (SecureShare):** A Python/Flask file-sharing microservice backed by PostgreSQL. It acts as the workload under test, providing real application code, dependencies, and Kubernetes manifests for the pipelines to analyze.
-- **Root framework directories (`.github/`, `normalizer/`, `agents/`, `helm/`, `evaluation/`):** The actual PipelineGuard reusable components.
-
-In a multi-repo setup, the framework workflows are called remotely from client repositories, while `app/` demonstrates local execution and end-to-end testing.
+PipelineGuard is packaged strictly as a reusable CI/CD and triage framework:
+- Framework modules live in `.github/workflows/`, `normalizer/`, `agents/`, and `evaluation/`.
+- Consumer applications live in their own repositories and call a pinned PipelineGuard workflow ref; they supply their own Dockerfile, dependencies, and Helm chart or Kubernetes manifests via workflow inputs.
 
 ---
 
@@ -60,18 +59,17 @@ git clone https://github.com/amenkhelil/PipelineGuard.git
 cd PipelineGuard
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-pip install -r app/requirements-dev.txt
-pip install -r agents/requirements.txt
+pip install -r requirements-dev.txt
 ```
 
 ### Running Tests
 ```bash
-pytest app/tests normalizer/tests agents/tests evaluation/tests -v
+pytest normalizer/tests agents/tests evaluation/tests -v
 ```
 
 ### Running Linter
 ```bash
-flake8 app/app.py app/models app/tests normalizer agents evaluation demo.py --max-line-length=120 --extend-ignore=E501,W503
+flake8 normalizer agents evaluation demo.py --max-line-length=120 --extend-ignore=E501,W503
 ```
 
 ### Running the Triage Demo
@@ -84,44 +82,34 @@ python demo.py
 python -m evaluation.runner
 ```
 
-### Local End-to-End Validation with Docker and PostgreSQL
+### Local Validation with PostgreSQL
 
-Run these steps from the repository root to validate PostgreSQL persistence and container builds locally:
+Run these steps from the repository root to validate PostgreSQL persistence and benchmark gates locally:
 
-1. Start Docker Desktop, then verify the tools:
-
-```powershell
-docker info
-docker compose version
-kubectl version --client
-```
-
-2. Start the real PostgreSQL backend and wait until it is healthy:
+1. Start Docker Desktop, then start PostgreSQL:
 
 ```powershell
 docker compose -f docker-compose.postgres.yml up -d
 docker compose -f docker-compose.postgres.yml ps
 ```
 
-3. Run the complete test suite against PostgreSQL:
+2. Run the complete framework test suite and linter against PostgreSQL:
 
 ```powershell
 $env:TRIAGE_DATABASE_URL = "postgresql://pipelineguard:pipelineguard@localhost:55432/pipelineguard"
-.\.venv\Scripts\python.exe -m pytest agents/tests normalizer/tests evaluation/tests app/tests -q
-.\.venv\Scripts\flake8.exe app\app.py app\models app\tests normalizer agents evaluation demo.py --max-line-length=120 --extend-ignore=E501,W503
+.\.venv\Scripts\pip.exe install -r agents/requirements.txt
+.\.venv\Scripts\python.exe -m pytest normalizer/tests agents/tests evaluation/tests -q
+.\.venv\Scripts\flake8.exe normalizer agents evaluation demo.py --max-line-length=120 --extend-ignore=E501,W503
 ```
 
-Expected result: all tests pass, including the PostgreSQL persistence and concurrency
-tests, and Flake8 reports no errors.
-
-4. Run both evaluation gates:
+3. Run both evaluation gates:
 
 ```powershell
 .\.venv\Scripts\python.exe -m evaluation.runner --dataset controlled --min-complete-success 100
 .\.venv\Scripts\python.exe -m evaluation.runner --dataset holdout --min-complete-success 100
 ```
 
-5. Start the agent API with PostgreSQL and exercise the approval flow:
+4. Start the agent API with PostgreSQL and exercise the approval flow:
 
 ```powershell
 $env:AGENT_API_TOKEN = "change-this-for-local-use"
@@ -130,110 +118,87 @@ $env:TRIAGE_DATABASE_URL = "postgresql://pipelineguard:pipelineguard@localhost:5
 ```
 
 In another terminal, open `http://127.0.0.1:8080/review`. The expected checks are
-`/health` = HTTP 200, `/ready` = HTTP 200, a visible review queue, and successful
-approve/reject transitions. Stop the API with `Ctrl+C`.
+`/health` = HTTP 200, `/ready` = HTTP 200, a visible review queue showing root cause,
+fix, and any proposed patch, and successful approve/reject transitions. Stop the API with `Ctrl+C`.
 
-6. Build and run the SecureShare workload with its own PostgreSQL container:
-
-```powershell
-docker compose -f app\docker-compose.yml up -d --build
-docker compose -f app\docker-compose.yml ps
-curl.exe http://127.0.0.1:5000/health
-```
-
-The expected response is `{"status":"healthy","service":"secureshare"}`. Open
-`http://127.0.0.1:5000/register`, create a test account, log in, and verify that
-the dashboard is displayed. The application database URL uses the installed
-`psycopg2` driver explicitly.
-
-7. Validate Kubernetes manifests against a reachable cluster:
+5. Clean up local PostgreSQL:
 
 ```powershell
-kubectl apply -f app\k8s\namespace.yaml
-kubectl apply --dry-run=server -f app\k8s\
-kubectl delete namespace secure-share --wait=false
-```
-
-This validates the manifests and their references without deploying the sample
-workload; create the `app-secret` Secret out of band from `app/k8s/secret.yaml.example`
-before deploying. A real deployment additionally requires `helm`, a cluster image loading
-strategy, and the registry image configured by the deployment workflow.
-
-8. Clean up local test services:
-
-```powershell
-docker compose -f app\docker-compose.yml down
 docker compose -f docker-compose.postgres.yml down
 ```
-
-The external holdout dataset, GitHub Actions scanners, Helm deployment, and ZAP
-scan must be executed in their intended CI environment. They are not silently
-represented as locally validated by this procedure.
 
 ---
 
 ## Using the Reusable Workflows
 
-To use PipelineGuard in another repository, reference the reusable workflows in `.github/workflows/`:
+To use PipelineGuard from any external repository, call `.github/workflows/reusable-pipeline.yml` or wire individual reusable workflows directly.
+Replace `RELEASE_REF` below with a published version tag or the full commit SHA. Do not use the mutable `main` branch for production consumers; pass the same ref as `framework-ref` where that input is required.
+
+### Example: Python/Helm Consumer Repository (`reusable-pipeline.yml`)
 
 ```yaml
-# .github/workflows/delivery.yml in any client repository
-name: "Delivery Pipeline"
-
-on:
-  push:
-    branches: ["main"]
-
-jobs:
-  ci:
-    name: "Continuous Integration"
-    uses: amenkhelil/PipelineGuard/.github/workflows/reusable-ci.yml@main
-    with:
-      python-version: "3.11"
-      working-directory: "app"
-      run-sonar: true
-    secrets: inherit
-
-  security:
-    name: "DevSecOps Security Gate"
-    needs: [ci]
-    uses: amenkhelil/PipelineGuard/.github/workflows/reusable-security.yml@main
-    with:
-      target-directory: "app"
-      fail-on-secrets: true
-
-  deploy:
-    name: "Kubernetes Rollout & DAST"
-    needs: [security]
-    uses: amenkhelil/PipelineGuard/.github/workflows/reusable-deploy.yml@main
-    with:
-      chart-path: "helm/secureshare"
-      run-dast: true
-```
-
-For the complete pipeline, call `reusable-pipeline.yml`; it chains CI, security scanning, Kubernetes deployment, DAST, and failure triage:
-
-```yaml
+# .github/workflows/ci-cd.yml in any external repository
 name: PipelineGuard
 
 on: [push, pull_request]
 
 jobs:
   pipelineguard:
-    uses: amenkhelil/PipelineGuard/.github/workflows/reusable-pipeline.yml@main
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+      security-events: write
+    uses: amenkhelil/PipelineGuard/.github/workflows/reusable-pipeline.yml@RELEASE_REF
     with:
-      image-name: ghcr.io/your-org/your-app
-      working-directory: app
-      lint-paths: app.py models/ tests/
-      target-directory: app
-      k8s-directory: app/k8s
-      chart-path: helm/your-app
-      app-directory: app
-      namespace: secure-share
-      release-name: secureshare
-      service-name: secureshare-flask
-      run-sonar: false
-    secrets: inherit
+      framework-ref: RELEASE_REF
+      working-directory: "."
+      install-command: "pip install -r requirements-dev.txt"
+      lint-paths: "src/ tests/"
+      test-path: "tests/"
+      target-directory: "."
+      k8s-directory: "k8s"
+      semgrep-configs: "p/owasp-top-ten"
+      deploy-enabled: true
+      chart-path: "helm/my-app"
+      app-directory: "."
+      namespace: "my-app-ci"
+      release-name: "my-app"
+      service-name: "my-app-web"
+      image-name: "ghcr.io/your-org/your-app"
+      service-port: "8080"
+      health-path: "/health"
+      llm-allow-cloud: false
+    secrets:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+      TRIAGE_DATABASE_URL: ${{ secrets.TRIAGE_DATABASE_URL }}
+      HELM_SET_OVERRIDES: ${{ secrets.HELM_SET_OVERRIDES }}
+      GITLEAKS_LICENSE: ${{ secrets.GITLEAKS_LICENSE }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+```
+
+If a Helm chart needs custom `--set` flags (for example temporary test database credentials in CI), pass them via the `HELM_SET_OVERRIDES` secret as newline-separated `key=value` entries rather than embedding secrets inside workflows.
+For organization repositories, configure the optional `GITLEAKS_LICENSE` secret; personal repositories do not require it. Deployment is opt-in and requires `image-name` when `deploy-enabled: true`.
+
+To enable cloud LLM fallback inside GitHub Actions (when local Ollama is absent), set `llm-allow-cloud: true` and provide an API key or GitHub Models token. Cloud inference is disabled unless this setting is explicitly enabled, even when a cloud provider is selected directly.
+
+### Example: Non-Python Consumer Repository (`reusable-ci.yml`)
+
+Set `setup-python: false` and pass custom build, lint, and test commands for Node.js, Go, or other toolchains:
+
+```yaml
+jobs:
+  ci:
+    uses: amenkhelil/PipelineGuard/.github/workflows/reusable-ci.yml@RELEASE_REF
+    with:
+      setup-python: false
+      working-directory: "."
+      install-command: "npm ci"
+      lint-command: "npm run lint"
+      test-command: "npm test"
+      coverage-file: "coverage/cobertura-coverage.xml"
 ```
 
 The local review interface is started independently from the framework root:
@@ -250,18 +215,19 @@ Open `http://127.0.0.1:8080/review`, enter the same token, and review pending di
 ## Components
 
 ### 1. Reusable Workflows (`.github/workflows/`)
-- `reusable-ci.yml`: Runs PEP 8 linting with Flake8, executes Pytest with XML coverage reports, and uploads metrics to SonarCloud.
-- `reusable-security.yml`: Runs Gitleaks (secret detection), Semgrep (SAST), Trivy (SCA/dependencies), and Checkov (IaC/manifests), then consolidates findings.
-- `reusable-deploy.yml`: Lints the supplied Helm chart, builds the supplied application image, deploys to an ephemeral kind cluster, and runs an OWASP ZAP baseline DAST scan.
-- `reusable-pipeline.yml`: Composes CI, security, deployment, DAST, and failure triage for a consuming repository. It does not keep the local review UI running on GitHub runners; `/review` is started separately where a persistent process is available.
-- `.github/workflows/pipeline.yml`: The main coordinator workflow running the full pipeline on push or PR, triggering automated triage if any step fails.
+- `reusable-ci.yml`: Runs configurable install, lint, and test commands (defaulting to Python `flake8` and `pytest`, or custom Node/Go toolchains when `setup-python: false`) and optional SonarCloud analysis.
+- `reusable-security.yml`: Runs Gitleaks (secret detection), Semgrep (SAST with configurable `--config` rules), Trivy (SCA/dependencies), and conditional Checkov (IaC/manifests when `k8s-directory` is set), then consolidates findings.
+- `reusable-deploy.yml`: Lints the supplied Helm chart, builds the container image, deploys to an ephemeral `kind` cluster, captures Kubernetes events and pod logs (`k8s-diagnostics.json`) on failure, and optionally runs an OWASP ZAP baseline DAST scan.
+- `reusable-pipeline.yml`: Composes CI, security, optional deployment/DAST (`deploy-enabled`), and failure triage for any consuming repository, forwarding failed runner logs, normalized security findings, or Kubernetes diagnostics to `agents.cli`.
+- `.github/workflows/pipeline.yml`: Validates PipelineGuard itself on push or PR (testing `normalizer`, `agents`, and `evaluation` with PostgreSQL, enforcing the controlled benchmark threshold, and self-scanning with `reusable-security.yml`).
 
 ### 2. Findings Normalizer (`normalizer/`)
 Parses multiple tool outputs into a standard `Finding` schema:
 - Extracts rule IDs, descriptions, CWEs, and CVEs from SARIF (Semgrep, Trivy, Checkov).
-- Extracts and redacts secrets from Gitleaks JSON reports.
+- Parses Gitleaks JSON and redacted SARIF reports.
 - Computes a deterministic SHA-256 fingerprint for deduplication.
 - Persists normalized findings into SQLite using WAL mode (`PRAGMA journal_mode=WAL`) for concurrent access.
+- Writes an empty findings export when no scanner reports are available, while invalid reports fail normalization instead of appearing clean.
 
 CLI usage:
 ```bash
@@ -270,15 +236,16 @@ python -m normalizer.cli --reports-dir normalizer/tests/fixtures --db findings.d
 
 ### 3. Triage Engine (`agents/`)
 Specialized diagnostic agents coordinated by an orchestrator:
-- **CI Failure Agent:** Parses Pytest traces and linter outputs using regular expressions to isolate the failing test, error summary, and file location.
-- **Vulnerability Agent:** Queries the normalized findings database to prioritize high/critical findings and suggest remediations.
-- **Deployment Agent:** Analyzes Kubernetes pod events (`CrashLoopBackOff`, `ImagePullBackOff`, `OOMKilled`) and container logs to diagnose startup crashes.
+- **CI Failure Agent:** Parses Pytest, Node/TypeScript (Jest, Vitest, ESLint, `tsc`), Go (`go test`), Ruff/Flake8, and Docker build logs to isolate failing targets, root causes, file locations, and proposed fix snippets.
+- **Vulnerability Agent:** Queries the normalized findings database (or raw scanner failure logs) to prioritize critical/high findings and suggest remediations and proposed patch snippets.
+- **Deployment Agent:** Analyzes Kubernetes pod events (`CrashLoopBackOff`, `ImagePullBackOff`, `OOMKilled`, `FailedMount`) and container logs (plus supplied `chart_path`) to diagnose rollout failures.
 
 The orchestrator operates with a **Human-in-the-Loop** state machine: every diagnosis starts in `PENDING_APPROVAL` status, is persisted in SQLite (`TRIAGE_DB_PATH`), and requires explicit confirmation before its remediation is published. Pending records are exported as CI artifacts for review.
+Each result retains its source workflow `run_id` so it can be traced back to the pipeline that produced it.
 
-The REST API requires `Authorization: Bearer <AGENT_API_TOKEN>` for triage and approval operations. Approval and rejection transitions are recorded in the SQLite audit table.
+The REST API requires `Authorization: Bearer <AGENT_API_TOKEN>` for triage and approval operations. Approval and rejection transitions are recorded in the configured store's audit table as generic `api-user` or `mcp-client` actors; neither the shared token nor MCP stdio identifies individual reviewers. The API binds to loopback by default. Keep it there for local use; remote access requires a TLS and identity-aware proxy.
 
-The main workflow also runs framework validation independently of the sample application: it executes the full framework test suite against a PostgreSQL service and enforces the controlled benchmark threshold. An external holdout gate is enabled when the `PIPELINEGUARD_HOLDOUT_URL` repository secret is configured.
+The main workflow validates the framework itself independently of any external workload: it executes the framework test suite against a PostgreSQL service, enforces the controlled benchmark threshold, and runs `reusable-security.yml` against this repository in parallel with tests. It does not exercise consumer-specific Helm deployment or DAST; consumers should run those opt-in jobs against their own chart before relying on them. An external holdout gate is enabled when the `PIPELINEGUARD_HOLDOUT_URL` repository secret is configured. Scanner report artifacts are checked for completeness. Gitleaks' redacted SARIF output is uploaded instead of its raw report.
 
 Health endpoints are separated: `/health` checks process liveness, while `/ready` verifies that the configured triage database is reachable.
 
@@ -286,21 +253,20 @@ Open `/review` on the agent service for the local PipelineGuard control center. 
 
 For multi-runner deployments, set `TRIAGE_DATABASE_URL=postgresql://...` and install [agents/requirements.txt](agents/requirements.txt). SQLite remains the default for local development and tests.
 
-For GitHub Actions, `PipelineGuard Triage Approval` (`triage-approval.yml`) supports both local `workflow_dispatch` and external `workflow_call`; it downloads the pending artifact from a failed run, syncs the decision when `TRIAGE_DATABASE_URL` is configured, and publishes a summary only after explicit review. Evaluation outputs are versioned with a dataset identifier and report complete-success and P95 latency metrics.
+For GitHub Actions, `PipelineGuard Triage Approval` (`triage-approval.yml`) supports both local `workflow_dispatch` and external `workflow_call`; manual dispatch uses the workflow's exact commit, while callers must provide a pinned `framework-ref`. It downloads the pending artifact from a failed run, syncs the decision when `TRIAGE_DATABASE_URL` is configured, and publishes a summary only after explicit review. Evaluation outputs are versioned with a dataset identifier and report complete-success and P95 latency metrics.
 
-Inference uses local Ollama (`qwen2.5-coder:3b`) when running, and falls back to deterministic rule-based heuristics if the service is unreachable. The CI triage workflow collects failed job logs through the GitHub CLI instead of using a generic failure message.
+Inference uses a configurable multi-LLM cascade (`ollama` local first -> `github` Models -> `groq` -> `gemini` -> `openrouter` -> deterministic rule fallback) with common credential patterns redacted before outbound requests and explicit `provider_used` tracking on every result. This redaction is not a complete DLP guarantee; review diagnostic content before enabling cloud inference. CI log collection gathers completed job logs via the GitHub API plus uploaded step logs so failures remain debuggable mid-run.
+
+PipelineGuard also exposes a dependency-free stdio **MCP (Model Context Protocol)** server so AI coding tools can inspect pending triages, query `findings.db`, or approve diagnoses from the workspace:
+
+```bash
+python -m agents mcp
+```
 
 CLI usage:
 ```bash
-python -m agents.cli --category ci --input "FAILED app/tests/test_auth_and_files.py::test_login\nE AssertionError: assert 401 == 200"
+python -m agents.cli --category ci --input "FAILED tests/test_auth.py::test_login\nE AssertionError: assert 401 == 200"
 ```
-
-### 4. Cloud-Native Packaging (`helm/secureshare/`)
-Reference Helm v3 chart for the SecureShare workload, used to demonstrate:
-- Flask application deployment and ClusterIP service
-- PostgreSQL database deployment, service, and PVC
-- Ingress rules, ConfigMaps, and Secrets
-- Resource requests/limits and liveness/readiness HTTP probes
 
 ---
 
@@ -325,14 +291,19 @@ Use `--min-complete-success` in CI to turn evaluation into an explicit quality g
 
 Each scenario checks three criteria: root cause accuracy, file identification, and actionable remediation.
 
-| Category | Scenarios | Root Cause Accuracy | File Identification | Remediation Actionability | Avg Latency |
-| :--- | :---: | :---: | :---: | :---: | :---: |
-| CI Failures | 7 | 100.0% (7/7) | 100.0% (7/7) | 100.0% (7/7) | ~11.3 ms |
-| Security Findings | 7 | 100.0% (7/7) | 100.0% (7/7) | 100.0% (7/7) | ~10.6 ms |
-| Deployment Failures | 6 | 100.0% (6/6) | 100.0% (6/6) | 100.0% (6/6) | ~14.6 ms |
-| **Total** | **20** | **100.0% (20/20)** | **100.0% (20/20)** | **100.0% (20/20)** | **Avg 12.0 ms / P95 16.9 ms** |
+| Category | Scenarios |
+| :--- | :---: |
+| CI failures | 7 |
+| Security findings | 7 |
+| Deployment failures | 6 |
+| **Total controlled scenarios** | **20** |
 
-*The default CI benchmark evaluates deterministic fallback heuristics (`--provider fallback`); pass `--provider ollama` to benchmark a live local Ollama server.*
+The current deterministic baseline matches all expected keywords in this controlled set.
+This is a regression check, not a claim of real-world diagnostic accuracy: scoring uses
+keyword matches and the dataset is small. The runner prints latency for each execution;
+those values depend on the machine and provider.
+
+The controlled cases use synthetic consumer-repository paths; they do not depend on a sample application being present in this framework repository. Empty findings without an explicit completed-scan signal are reported as unknown, not as a clean scan.
 
 ---
 
@@ -340,10 +311,10 @@ Each scenario checks three criteria: root cause accuracy, file identification, a
 
 | Scanner | Target Domain | Input Format | Output Format | Failure Policy |
 | :--- | :--- | :--- | :--- | :--- |
-| Gitleaks | Hardcoded secrets, API keys, tokens | Git commit history | JSON | Hard block on leak (`fail-on-secrets: true`) |
-| Semgrep | Static Application Security Testing (SAST) | Python application code | SARIF | Configurable threshold (`fail-on-sast`) |
-| Trivy | Software Composition Analysis (SCA) | Installed packages & dependencies | SARIF | Advisory / Block on CRITICAL (`fail-on-sca`) |
-| Checkov | Infrastructure as Code (IaC) | Helm chart & Kubernetes manifests | SARIF | Advisory (`fail-on-iac`) |
+| Gitleaks | Hardcoded secrets, API keys, tokens | Git commit history | Redacted SARIF | Hard block on leak (`fail-on-secrets: true`) |
+| Semgrep | Static Application Security Testing (SAST) | Source code (configurable rulesets) | SARIF | Configurable threshold (`fail-on-sast`) |
+| Trivy | Software Composition Analysis (SCA) | Packages, lockfiles & dependencies | SARIF | Advisory / Block on CRITICAL (`fail-on-sca`) |
+| Checkov | Infrastructure as Code (IaC) | Optional Kubernetes/Helm path (`k8s-directory`) | SARIF | Advisory (`fail-on-iac`) |
 | OWASP ZAP | Dynamic Application Security Testing (DAST) | Live deployed HTTP endpoint | HTML / JSON | Baseline security scan |
 
 ---
@@ -351,9 +322,9 @@ Each scenario checks three criteria: root cause accuracy, file identification, a
 ## Design Principles & Safety Guardrails
 
 - **Read-only tools:** Triage agents only inspect logs, database records, and event structures. They cannot execute arbitrary shell commands or modify source files directly.
-- **Human approval required:** Diagnostic recommendations remain in `PENDING_APPROVAL` until explicitly approved or rejected.
-- **Deterministic fallback:** Inference runs locally against Ollama when available and falls back to deterministic rules when offline.
-- **Secret redaction:** Gitleaks parsing and context sanitization redact credentials before writing to storage or prompts.
+- **Human approval required:** Diagnostic recommendations and `proposed_patch` snippets remain withheld in Step Summaries and PR comments while `PENDING_APPROVAL`, and are revealed only after explicit approval or rejection.
+- **Deterministic multi-provider fallback:** Inference tries local Ollama first, optionally cascades to configured free-tier cloud APIs (`LLM_ALLOW_CLOUD=true`), and always falls back to deterministic rules when offline.
+- **Secret redaction:** Gitleaks parsing, bounded code snippet loading, and context sanitization redact credentials before writing to storage or prompts.
 - **Untrusted context handling:** Logs and scanner outputs are size-bounded and passed as untrusted data to local inference.
 - **Minimal dependencies:** The core triage, normalizer, evaluation, and HTTP review modules use the Python standard library, with `psycopg2-binary` optional for PostgreSQL.
 
