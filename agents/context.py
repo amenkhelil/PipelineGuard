@@ -27,11 +27,23 @@ def load_dotenv(path: str = ".env") -> None:
 MAX_LOG_CHARS = 12000
 SECRET_PATTERNS = (
     re.compile(
-        r"(?i)(api[_-]?key|token|password|secret|authorization)"
+        r"(?i)\b([A-Z0-9_]*(?:api[_-]?key|access[_-]?key|secret(?:[_-]?(?:access[_-]?key|key|token))?"
+        r"|token|password|passwd|authorization|client[_-]?secret)[A-Z0-9_]*)"
         r"(\s*[:=]\s*)(['\"]?)([A-Za-z0-9_./+=-]{8,})\3"
     ),
-    re.compile(r"\b(?:ghp|github_pat)_[A-Za-z0-9_]+\b"),
+    re.compile(
+        r"(?i)\b(?:authorization|proxy-authorization)\s*:\s*bearer\s+"
+        r"[A-Za-z0-9._~+/-]{8,}={0,2}"
+    ),
+    re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9_]+|github_pat_[A-Za-z0-9_]+)\b"),
+    re.compile(r"\bglpat-[A-Za-z0-9_-]{20,}\b"),
+    re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b"),
     re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
+    re.compile(
+        r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?"
+        r"-----END [A-Z0-9 ]*PRIVATE KEY-----",
+        re.DOTALL,
+    ),
 )
 
 

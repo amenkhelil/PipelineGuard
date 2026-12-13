@@ -84,8 +84,8 @@ function render(){const root=$("items"),query=$("search").value.toLowerCase();ro
  if(!items.length){root.innerHTML='<div class="empty">No pending diagnosis.</div>';return;}
  items.forEach(item=>{const row=document.createElement("article");row.className="item";const body=document.createElement("div");
  const title=document.createElement("h3");title.textContent=text(item.summary);const badge=document.createElement("span");badge.className="badge";badge.textContent=text(item.category);title.append(badge);
- const cause=document.createElement("p");cause.textContent=text(item.root_cause);const meta=document.createElement("div");meta.className="meta";meta.textContent="Confidence "+Math.round(Number(item.confidence||0)*100)+"% · "+text(item.id);
- const details=document.createElement("div");details.className="details";details.textContent="Fix: "+text(item.suggested_fix)+" | Files: "+(item.files_to_inspect||[]).join(", ");
+ const cause=document.createElement("p");cause.textContent=text(item.root_cause);const meta=document.createElement("div");meta.className="meta";meta.textContent="Confidence "+Math.round(Number(item.confidence||0)*100)+"%" +(item.provider_used?" · "+text(item.provider_used):"")+" · "+text(item.id);
+ const details=document.createElement("div");details.className="details";const fixLine=document.createElement("div");fixLine.textContent="Fix: "+text(item.suggested_fix)+" | Files: "+(item.files_to_inspect||[]).join(", ");details.appendChild(fixLine);if(item.proposed_patch){const patchPre=document.createElement("pre");patchPre.style.cssText="margin:8px 0 0;padding:8px;background:#f4f6f8;border-radius:4px;overflow-x:auto;font-size:12px;";patchPre.textContent=text(item.proposed_patch);details.appendChild(patchPre);}
  body.append(title,cause,meta,details);const actions=document.createElement("div");actions.className="actions";
  const more=document.createElement("button");more.textContent="Details";more.onclick=()=>details.classList.toggle("open");
  ["approve","reject"].forEach(action=>{const button=document.createElement("button");button.className=action;button.textContent=action[0].toUpperCase()+action.slice(1);button.onclick=()=>decide(item.id,action,actions);actions.append(button);});
@@ -113,6 +113,14 @@ $("refresh").onclick=load;$("search").oninput=render;load();
             return True
         self._send_json(401, {"error": "Authentication required"})
         return False
+
+    def _get_orchestrator_or_respond(self) -> Optional[TriageOrchestrator]:
+        try:
+            return get_orchestrator()
+        except Exception:
+            logger.exception("Unable to initialize triage storage for API request")
+            self._send_json(503, {"error": "Triage storage unavailable"})
+            return None
 
     def _send_json(self, status: int, data: dict):
         body = json.dumps(data, indent=2).encode("utf-8")
@@ -145,14 +153,11 @@ $("refresh").onclick=load;$("search").oninput=render;load();
 
     def do_GET(self):
         path = self.path.split("?")[0].rstrip("/")
-        orch = get_orchestrator()
 
         if path == "/api/v1/health" or path == "/health":
             self._send_json(200, {
                 "status": "healthy",
                 "service": "pipelineguard-agents",
-                "provider": orch.ci_agent.llm.provider,
-                "storage": orch.store.backend,
             })
         elif path == "/review":
             body = self.REVIEW_PAGE.encode("utf-8")
@@ -162,14 +167,28 @@ $("refresh").onclick=load;$("search").oninput=render;load();
             self.end_headers()
             self.wfile.write(body)
         elif path == "/api/v1/ready" or path == "/ready":
-            ready = orch.store.health()
+            try:
+                orch = get_orchestrator()
+                ready = orch.store.health()
+                storage = orch.store.backend
+            except Exception:
+                logger.exception("Unable to initialize triage storage for readiness check")
+                ready = False
+                storage = (
+                    "postgresql"
+                    if os.getenv("TRIAGE_DATABASE_URL", "").startswith(("postgresql://", "postgres://"))
+                    else "sqlite"
+                )
             self._send_json(200 if ready else 503, {
                 "status": "ready" if ready else "not_ready",
                 "service": "pipelineguard-agents",
-                "storage": orch.store.backend,
+                "storage": storage,
             })
         elif path == "/api/v1/triage/pending":
             if not self._require_auth():
+                return
+            orch = self._get_orchestrator_or_respond()
+            if orch is None:
                 return
             pending = [r.to_dict() for r in orch.list_pending()]
             self._send_json(200, {"pending": pending, "count": len(pending)})
@@ -179,6 +198,9 @@ $("refresh").onclick=load;$("search").oninput=render;load();
             triage_id = path.replace("/api/v1/triage/", "", 1)
             if not triage_id or "/" in triage_id:
                 self._send_json(404, {"error": "Endpoint not found"})
+                return
+            orch = self._get_orchestrator_or_respond()
+            if orch is None:
                 return
             item = orch.get(triage_id)
             if item:
@@ -190,7 +212,6 @@ $("refresh").onclick=load;$("search").oninput=render;load();
 
     def do_POST(self):
         path = self.path.split("?")[0].rstrip("/")
-        orch = get_orchestrator()
 
         if path == "/api/v1/triage":
             if not self._require_auth():
@@ -209,6 +230,9 @@ $("refresh").onclick=load;$("search").oninput=render;load();
                 self._send_json(400, {"error": "Field 'context' must be a JSON object"})
                 return
 
+            orch = self._get_orchestrator_or_respond()
+            if orch is None:
+                return
             try:
                 req = TriageRequest(
                     category=payload["category"],
@@ -228,8 +252,10 @@ $("refresh").onclick=load;$("search").oninput=render;load();
             if not triage_id:
                 self._send_json(404, {"error": "Endpoint not found"})
                 return
-            actor = self.headers.get("X-Actor", "api-user")
-            res = orch.approve(triage_id, actor=actor)
+            orch = self._get_orchestrator_or_respond()
+            if orch is None:
+                return
+            res = orch.approve(triage_id, actor="api-user")
             if res:
                 self._send_json(200, res.to_dict())
             elif orch.get(triage_id):
@@ -245,8 +271,10 @@ $("refresh").onclick=load;$("search").oninput=render;load();
             if not triage_id:
                 self._send_json(404, {"error": "Endpoint not found"})
                 return
-            actor = self.headers.get("X-Actor", "api-user")
-            res = orch.reject(triage_id, actor=actor)
+            orch = self._get_orchestrator_or_respond()
+            if orch is None:
+                return
+            res = orch.reject(triage_id, actor="api-user")
             if res:
                 self._send_json(200, res.to_dict())
             elif orch.get(triage_id):
@@ -263,7 +291,8 @@ $("refresh").onclick=load;$("search").oninput=render;load();
 
 
 def run_server(port: int = 8080, host: str = "127.0.0.1"):
-    get_orchestrator()
+    if not os.getenv("AGENT_API_TOKEN"):
+        raise RuntimeError("Set AGENT_API_TOKEN before starting the review API")
     server_address = (host, port)
     httpd = ThreadingHTTPServer(server_address, AgentRequestHandler)
     print(f"PipelineGuard Agent Service listening on http://{host}:{port}")

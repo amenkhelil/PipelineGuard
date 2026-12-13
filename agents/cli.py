@@ -7,6 +7,7 @@ or automated failure handlers without running an HTTP daemon.
 import argparse
 import json
 import os
+import re
 from pathlib import Path
 from typing import Dict, Any
 
@@ -32,12 +33,25 @@ def build_context(category: str, input_path: str, db_path: str = "") -> Dict[str
         if p.is_file() and p.suffix == ".json":
             try:
                 data = json.loads(p.read_text(encoding="utf-8"))
-                findings = data if isinstance(data, list) else data.get("findings", [])
-                context["findings"] = sanitize_context(findings)
-                if isinstance(data, dict) and isinstance(data.get("log"), str):
+            except json.JSONDecodeError as exc:
+                raise ValueError(f"Invalid findings JSON file: {p}") from exc
+            if not isinstance(data, (list, dict)):
+                raise ValueError(f"Findings JSON must be an array or object: {p}")
+            if isinstance(data, dict):
+                if "findings" not in data and not isinstance(data.get("log"), str):
+                    raise ValueError(
+                        f"Findings JSON object must contain 'findings' or 'log': {p}"
+                    )
+                findings = data.get("findings", [])
+                if isinstance(data.get("log"), str):
                     context["log"] = sanitize_context(data["log"])
-            except json.JSONDecodeError:
-                context["findings"] = []
+            else:
+                findings = data
+            if not isinstance(findings, list) or not all(
+                isinstance(finding, dict) for finding in findings
+            ):
+                raise ValueError(f"Findings must be an array of objects: {p}")
+            context["findings"] = sanitize_context(findings)
         elif p.is_file() and p.suffix in (".db", ".sqlite", ".sqlite3"):
             context["db_path"] = str(p)
         elif p.is_file():
@@ -52,11 +66,29 @@ def build_context(category: str, input_path: str, db_path: str = "") -> Dict[str
             try:
                 data = json.loads(p.read_text(encoding="utf-8"))
                 if isinstance(data, list):
+                    if not all(isinstance(event, dict) for event in data):
+                        raise ValueError(f"Deployment events must be JSON objects: {p}")
                     context["events"] = sanitize_context(data)
                 elif isinstance(data, dict):
-                    context["events"] = sanitize_context(data.get("events", []))
-                    context["pod_log"] = sanitize_context(data.get("pod_log", ""))
-                    context["exit_code"] = data.get("exit_code")
+                    if not any(key in data for key in ("events", "pod_log", "exit_code")):
+                        raise ValueError(f"Deployment JSON must contain diagnostic data: {p}")
+                    events = data.get("events", [])
+                    pod_log = data.get("pod_log", "")
+                    exit_code = data.get("exit_code")
+                    if not isinstance(events, list) or not all(
+                        isinstance(event, dict) for event in events
+                    ):
+                        raise ValueError(f"Deployment events must be an array of objects: {p}")
+                    if not isinstance(pod_log, str):
+                        raise ValueError(f"Deployment 'pod_log' must be a string: {p}")
+                    if exit_code is not None and not isinstance(exit_code, int):
+                        raise ValueError(f"Deployment 'exit_code' must be an integer: {p}")
+                    context["events"] = sanitize_context(events)
+                    context["pod_log"] = sanitize_context(pod_log)
+                    context["exit_code"] = exit_code
+                    chart_path = data.get("chart_path")
+                    if isinstance(chart_path, str) and chart_path.strip():
+                        context["chart_path"] = sanitize_context(chart_path.strip())
             except json.JSONDecodeError:
                 context["pod_log"] = sanitize_context(
                     p.read_text(encoding="utf-8", errors="replace")
@@ -69,34 +101,43 @@ def build_context(category: str, input_path: str, db_path: str = "") -> Dict[str
 
 def format_step_summary(result: TriageResult) -> str:
     """Generate Markdown text for GitHub Actions step summary."""
+    def safe_text(value: str) -> str:
+        value = " ".join(str(value).split())
+        return re.sub(r"([\\`*_{}\[\]()#+!|<>~])", r"\\\1", value)
+
     files_md = (
-        "\n".join(f"- `{f}`" for f in result.files_to_inspect)
+        "\n".join(f"- `{safe_text(f)}`" for f in result.files_to_inspect)
         if result.files_to_inspect
         else "None"
     )
+    patch_section = ""
     if result.status == "pending_approval":
         remediation = (
             "Recommendation withheld pending explicit human approval. "
             "Use the persisted triage record to review and approve it."
         )
     elif result.status == "approved":
-        remediation = result.suggested_fix
+        remediation = safe_text(result.suggested_fix)
+        if result.proposed_patch.strip():
+            safe_patch = result.proposed_patch.strip().replace("```", "'''")
+            patch_section = f"\n#### Proposed Patch\n```\n{safe_patch}\n```\n"
     else:
         remediation = "Recommendation rejected during human review."
     return f"""### PipelineGuard Failure Triage Report
 
 | Attribute | Details |
 | :--- | :--- |
-| **Category** | `{result.category.upper()}` |
+| **Category** | `{safe_text(result.category.upper())}` |
 | **Status** | `{result.status}` |
 | **Confidence** | `{result.confidence * 100:.1f}%` |
+| **Engine** | `{safe_text(result.provider_used or "fallback")}` |
 
 #### Root Cause Analysis
-> {result.root_cause}
+> {safe_text(result.root_cause)}
 
 #### Actionable Remediation
 {remediation}
-
+{patch_section}
 #### Files to Inspect
 {files_md}
 """
@@ -187,7 +228,9 @@ def main():
 
     if args.decision:
         data = json.loads(Path(args.input).read_text(encoding="utf-8"))
-        result = TriageResult(**data)
+        allowed = set(TriageResult.__dataclass_fields__)
+        filtered = {k: v for k, v in data.items() if k in allowed}
+        result = TriageResult(**filtered)
         if result.status != "pending_approval":
             raise SystemExit("Only pending triage results can be approved or rejected.")
         if args.decision == "approve":
@@ -214,6 +257,7 @@ def main():
     else:
         print("  Fix:         Recommendation withheld pending human approval")
     print(f"  Confidence:  {result.confidence * 100:.1f}%")
+    print(f"  Engine:      {result.provider_used or 'fallback'}")
     if result.files_to_inspect:
         print(f"  Inspect:     {', '.join(result.files_to_inspect)}")
     print("=" * 65 + "\n")

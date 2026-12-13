@@ -1,8 +1,15 @@
 """Read-only diagnostic tools for agent investigation."""
 
+import logging
+import os
 import re
 import sqlite3
-from typing import Dict, List, Any
+from pathlib import Path
+from typing import Any, Dict, List
+
+from agents.context import redact_text
+
+logger = logging.getLogger(__name__)
 
 
 def extract_pytest_failure(raw_log: str) -> Dict[str, Any]:
@@ -35,6 +42,10 @@ SEVERITY_LEVELS = ("critical", "high", "medium", "low", "info")
 
 def query_findings(db_path: str, min_severity: str = "") -> List[Dict[str, Any]]:
     """Query normalized findings database for security issues."""
+    if not db_path or not os.path.isfile(db_path):
+        logger.error("Findings database does not exist: %s", db_path)
+        raise RuntimeError(f"Unable to query findings database: {db_path}")
+    conn = None
     try:
         conn = sqlite3.connect(db_path)
         conn.row_factory = sqlite3.Row
@@ -47,7 +58,9 @@ def query_findings(db_path: str, min_severity: str = "") -> List[Dict[str, Any]]
             "scanner", "finding_type", "severity", "title",
             "file_path", "line_start", "rule_id", "cwe", "cve",
         ]
-        selected = [c for c in desired if c in cols] or desired
+        if not cols:
+            raise sqlite3.OperationalError("findings table is missing")
+        selected = [c for c in desired if c in cols]
         query = f"SELECT {', '.join(selected)} FROM findings "
         params = []
         if min_severity:
@@ -67,10 +80,13 @@ def query_findings(db_path: str, min_severity: str = "") -> List[Dict[str, Any]]
             "WHEN 'low' THEN 4 WHEN 'info' THEN 5 ELSE 6 END LIMIT 25"
         )
         rows = cursor.execute(query, params).fetchall()
-        conn.close()
         return [dict(r) for r in rows]
-    except (sqlite3.Error, OSError):
-        return []
+    except (sqlite3.Error, OSError) as exc:
+        logger.error("Unable to query findings database %s: %s", db_path, exc)
+        raise RuntimeError(f"Unable to query findings database: {db_path}") from exc
+    finally:
+        if conn is not None:
+            conn.close()
 
 
 def parse_k8s_events(events: List[Dict[str, Any]]) -> Dict[str, Any]:
@@ -89,3 +105,39 @@ def parse_k8s_events(events: List[Dict[str, Any]]) -> Dict[str, Any]:
         "failure_reasons": list(set(reasons)),
         "messages": critical_messages[:5],
     }
+
+
+def extract_code_context(
+    file_path: str,
+    line_number: int = 0,
+    radius: int = 8,
+    root_dir: str = "",
+) -> str:
+    """Safely read bounded, secret-redacted source lines around a failure location."""
+    if not file_path or ":" in file_path and file_path.endswith(":"):
+        file_path = file_path.rstrip(":")
+    if not file_path:
+        return ""
+    effective_root = root_dir or os.getenv("PIPELINEGUARD_WORKSPACE", ".")
+    try:
+        root = Path(effective_root).resolve()
+        candidate = (root / file_path).resolve()
+        if not candidate.is_relative_to(root) or not candidate.is_file():
+            return ""
+        if candidate.stat().st_size > 512 * 1024:
+            return ""
+        lines = candidate.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return ""
+    if not lines:
+        return ""
+
+    if line_number and line_number > 0:
+        start = max(1, line_number - radius)
+        end = min(len(lines), line_number + radius)
+    else:
+        start = 1
+        end = min(len(lines), radius * 2 + 1)
+
+    snippet = "\n".join(f"{idx}: {lines[idx - 1]}" for idx in range(start, end + 1))
+    return redact_text(snippet)[:1500]

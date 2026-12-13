@@ -41,7 +41,10 @@ class TriageResult:
     suggested_fix: str
     confidence: float
     files_to_inspect: List[str] = field(default_factory=list)
-    id: str = field(default_factory=lambda: str(uuid.uuid4())[:8])
+    proposed_patch: str = ""
+    provider_used: str = ""
+    run_id: str = ""
+    id: str = field(default_factory=lambda: str(uuid.uuid4()))
     status: str = TriageStatus.PENDING_APPROVAL.value
     created_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 

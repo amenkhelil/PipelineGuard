@@ -18,11 +18,12 @@ class TriageOrchestrator:
 
     def __init__(self, llm: Optional[LLMClient] = None, store=None):
         client = llm or LLMClient()
+        self.llm = client
         self.ci_agent = CIFailureAgent(client)
         self.vuln_agent = VulnerabilityAgent(client)
         self.deploy_agent = DeploymentAgent(client)
         self.store = store or create_store()
-        self.history: Dict[str, TriageResult] = self.store.load_all()
+        self.history: Dict[str, TriageResult] = {}
 
     def triage(self, request: TriageRequest) -> TriageResult:
         """Route request to specialist agent and store result for review."""
@@ -38,6 +39,9 @@ class TriageOrchestrator:
         else:
             raise ValueError(f"Unsupported triage category: {request.category}")
 
+        result.run_id = request.run_id
+        if not result.provider_used:
+            result.provider_used = getattr(self.llm, "last_provider", "") or "fallback"
         self.history[result.id] = result
         self.store.save(result)
         logger.info("Triage %s completed for category %s", result.id, request.category)
@@ -74,8 +78,13 @@ class TriageOrchestrator:
 
     def list_pending(self) -> List[TriageResult]:
         """Return all triage decisions awaiting human review."""
-        self.history.update(self.store.load_all())
-        return [
-            r for r in self.history.values()
-            if r.status == TriageStatus.PENDING_APPROVAL.value
-        ]
+        if hasattr(self.store, "list_pending"):
+            pending = self.store.list_pending()
+        else:
+            pending = [
+                r for r in self.store.load_all().values()
+                if r.status == TriageStatus.PENDING_APPROVAL.value
+            ]
+        for item in pending:
+            self.history[item.id] = item
+        return pending
