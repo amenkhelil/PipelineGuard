@@ -135,6 +135,7 @@ jobs:
         continue-on-error: true
 
       - name: Download framework failure logs (if available)
+        if: needs.framework-validation.result == 'failure'
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: framework-failure-logs

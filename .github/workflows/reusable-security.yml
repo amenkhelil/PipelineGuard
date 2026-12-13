@@ -114,13 +114,18 @@ jobs:
           TARGET_DIRECTORY: ${{ inputs.target-directory }}
           SEMGREP_CONFIGS: ${{ inputs.semgrep-configs }}
         run: |
-          read -r -a configs <<< "$SEMGREP_CONFIGS"
-          args=()
-          for cfg in "${configs[@]}"; do
-            args+=(--config "$cfg")
+          set -f
+          set --
+          for cfg in $SEMGREP_CONFIGS; do
+            set -- "$@" --config "$cfg"
           done
+          set +f
+          if [ "$#" -eq 0 ]; then
+            echo "::error::At least one Semgrep config is required."
+            exit 2
+          fi
           semgrep scan \
-            "${args[@]}" \
+            "$@" \
             --metrics=off \
             --sarif \
             --output semgrep-results.sarif \
@@ -237,7 +242,7 @@ jobs:
         continue-on-error: true
 
       - name: Download Checkov report
-        if: always()
+        if: always() && inputs.k8s-directory != ''
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: checkov-report

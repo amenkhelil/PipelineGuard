@@ -100,19 +100,20 @@ class TestSchema:
 class TestTools:
 
     def test_context_redacts_common_secrets(self):
+        gitlab_token = "glpat-" + "a" * 20
         context = sanitize_context({
             "log": "Authorization: Bearer abcdef1234567890",
             "nested": [
                 "password=supersecretvalue",
                 "AWS_SECRET_ACCESS_KEY=aws-secret-access-key-value",
-                "glpat-abcdefghijklmnopqrstuvwxyz",
+                gitlab_token,
                 "-----BEGIN PRIVATE KEY-----\nprivate-key-data\n-----END PRIVATE KEY-----",
             ],
         })
         assert "abcdef1234567890" not in context["log"]
         assert "supersecretvalue" not in context["nested"][0]
         assert "aws-secret-access-key-value" not in context["nested"][1]
-        assert "glpat-abcdefghijklmnopqrstuvwxyz" not in context["nested"][2]
+        assert gitlab_token not in context["nested"][2]
         assert "private-key-data" not in context["nested"][3]
 
     def test_extract_pytest_failure(self):
