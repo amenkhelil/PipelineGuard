@@ -36,6 +36,15 @@ def test_failure_triage_collects_text_logs_instead_of_job_log_archives():
         assert 'if [ ! -s failed-jobs.log ]; then' in workflow
 
 
+def test_optional_artifact_downloads_check_availability():
+    for name in ("pipeline.yml", "reusable-pipeline.yml", "reusable-security.yml"):
+        workflow = (WORKFLOW_DIR / name).read_text(encoding="utf-8")
+        assert "gh api --paginate" in workflow
+        assert "gh run download" in workflow
+        assert "Artifact '$artifact_name' is not present; skipping." in workflow
+        assert "actions/download-artifact@" not in workflow
+
+
 def test_reusable_workflow_call_jobs_do_not_set_timeout_minutes():
     workflow = yaml.safe_load(
         (WORKFLOW_DIR / "reusable-pipeline.yml").read_text(encoding="utf-8")

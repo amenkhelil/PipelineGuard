@@ -240,37 +240,33 @@ jobs:
       - name: Prepare report directory
         run: mkdir -p security-reports
 
-      - name: Download Gitleaks report
-        if: always()
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
-        with:
-          name: gitleaks-report
-          path: security-reports/
-        continue-on-error: true
-
-      - name: Download Semgrep report
-        if: always()
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
-        with:
-          name: semgrep-report
-          path: security-reports/
-        continue-on-error: true
-
-      - name: Download Trivy report
-        if: always()
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
-        with:
-          name: trivy-report
-          path: security-reports/
-        continue-on-error: true
-
-      - name: Download Checkov report
-        if: always() && inputs.k8s-directory != ''
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
-        with:
-          name: checkov-report
-          path: security-reports/
-        continue-on-error: true
+      - name: Download available scanner reports
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.run_id }}
+          REPOSITORY: ${{ github.repository }}
+          K8S_DIRECTORY: ${{ inputs.k8s-directory }}
+        run: |
+          available_artifacts=$(gh api --paginate \
+            "repos/$REPOSITORY/actions/runs/$RUN_ID/artifacts?per_page=100" \
+            --jq '.artifacts[].name')
+          download_if_present() {
+            artifact_name="$1"
+            if printf '%s\n' "$available_artifacts" | grep -Fxq "$artifact_name"; then
+              gh run download "$RUN_ID" \
+                --repo "$REPOSITORY" \
+                --name "$artifact_name" \
+                --dir security-reports/
+            else
+              echo "Artifact '$artifact_name' is not present; skipping."
+            fi
+          }
+          download_if_present "gitleaks-report"
+          download_if_present "semgrep-report"
+          download_if_present "trivy-report"
+          if [ -n "$K8S_DIRECTORY" ]; then
+            download_if_present "checkov-report"
+          fi
 
       - name: Verify scanner reports are available
         env:

@@ -135,19 +135,30 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Download security findings (if available)
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
-        with:
-          name: normalized-findings
-        continue-on-error: true
-
-      - name: Download framework failure logs (if available)
-        if: needs.framework-validation.result == 'failure'
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
-        with:
-          name: framework-failure-logs
-          path: framework-logs/
-        continue-on-error: true
+      - name: Download available triage artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.run_id }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          available_artifacts=$(gh api --paginate \
+            "repos/$REPOSITORY/actions/runs/$RUN_ID/artifacts?per_page=100" \
+            --jq '.artifacts[].name')
+          download_if_present() {
+            artifact_name="$1"
+            destination="$2"
+            if printf '%s\n' "$available_artifacts" | grep -Fxq "$artifact_name"; then
+              mkdir -p "$destination"
+              gh run download "$RUN_ID" \
+                --repo "$REPOSITORY" \
+                --name "$artifact_name" \
+                --dir "$destination"
+            else
+              echo "Artifact '$artifact_name' is not present; skipping."
+            fi
+          }
+          download_if_present "normalized-findings" "."
+          download_if_present "framework-failure-logs" "framework-logs"
 
       - name: Collect failed job logs
         env:
