@@ -16,6 +16,7 @@ def extract_pytest_failure(raw_log: str) -> Dict[str, Any]:
     """Parse pytest output to extract failing test names and assertions."""
     failing_tests = []
     error_summary = ""
+    failure_summary = ""
     lines = raw_log.splitlines()
 
     for line in lines:
@@ -23,6 +24,8 @@ def extract_pytest_failure(raw_log: str) -> Dict[str, Any]:
             parts = line.split(maxsplit=1)
             if len(parts) > 1:
                 failing_tests.append(parts[1].split()[0])
+                if not failure_summary and " - " in line:
+                    failure_summary = line.rsplit(" - ", 1)[1].strip()
         elif "AssertionError:" in line or "Exception:" in line or "Error:" in line:
             if not error_summary:
                 error_summary = line.strip()
@@ -32,7 +35,7 @@ def extract_pytest_failure(raw_log: str) -> Dict[str, Any]:
 
     return {
         "failing_tests": failing_tests,
-        "error_summary": error_summary,
+        "error_summary": failure_summary or error_summary,
         "locations": referenced_files,
     }
 

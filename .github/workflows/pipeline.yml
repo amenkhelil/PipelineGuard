@@ -145,21 +145,23 @@ jobs:
       - name: Collect failed job logs
         env:
           GH_TOKEN: ${{ github.token }}
-          REPOSITORY: ${{ github.repository }}
           RUN_ID: ${{ github.run_id }}
         run: |
           : > failed-jobs.log
-          job_ids=$(gh api "repos/$REPOSITORY/actions/runs/$RUN_ID/jobs?per_page=100" --jq '.jobs[] | select(.conclusion == "failure") | .id' || true)
-          for job_id in $job_ids; do
-            gh api "repos/$REPOSITORY/actions/jobs/${job_id}/logs" >> failed-jobs.log 2>/dev/null || true
-          done
           for log_file in framework-logs/*.log; do
             if [ -f "$log_file" ]; then
               cat "$log_file" >> failed-jobs.log
             fi
           done
           if [ ! -s failed-jobs.log ]; then
-            gh run view "$RUN_ID" --log-failed > failed-jobs.log || true
+            if ! gh run view "$RUN_ID" --log-failed > failed-jobs.log; then
+              echo "::error::Unable to retrieve failed-job logs for run $RUN_ID."
+              exit 1
+            fi
+          fi
+          if [ ! -s failed-jobs.log ]; then
+            echo "::error::No failed-job logs were available for run $RUN_ID."
+            exit 1
           fi
 
       - name: Execute multi-agent failure triage

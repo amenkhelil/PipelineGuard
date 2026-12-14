@@ -24,3 +24,11 @@ def test_workflow_container_images_are_not_mutable_latest_tags():
         for line in workflow.read_text(encoding="utf-8").splitlines():
             if "image:" in line:
                 assert ":latest" not in line and ":master" not in line
+
+
+def test_failure_triage_collects_text_logs_instead_of_job_log_archives():
+    for name in ("pipeline.yml", "reusable-pipeline.yml"):
+        workflow = (WORKFLOW_DIR / name).read_text(encoding="utf-8")
+        assert 'gh run view "$RUN_ID" --log-failed' in workflow
+        assert "actions/jobs/${job_id}/logs" not in workflow
+        assert 'if [ ! -s failed-jobs.log ]; then' in workflow

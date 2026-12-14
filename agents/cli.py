@@ -129,7 +129,7 @@ def format_step_summary(result: TriageResult) -> str:
 | :--- | :--- |
 | **Category** | `{safe_text(result.category.upper())}` |
 | **Status** | `{result.status}` |
-| **Confidence** | `{result.confidence * 100:.1f}%` |
+| **Heuristic score** | `{result.confidence * 100:.1f}%` |
 | **Engine** | `{safe_text(result.provider_used or "fallback")}` |
 
 #### Root Cause Analysis
@@ -256,7 +256,7 @@ def main():
         print(f"  Fix:         {result.suggested_fix}")
     else:
         print("  Fix:         Recommendation withheld pending human approval")
-    print(f"  Confidence:  {result.confidence * 100:.1f}%")
+    print(f"  Heuristic score: {result.confidence * 100:.1f}%")
     print(f"  Engine:      {result.provider_used or 'fallback'}")
     if result.files_to_inspect:
         print(f"  Inspect:     {', '.join(result.files_to_inspect)}")

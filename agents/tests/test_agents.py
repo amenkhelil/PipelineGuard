@@ -130,6 +130,39 @@ FAILED app/tests/test_auth.py::test_login - AssertionError: assert 401 == 200
         assert "AssertionError" in diag["error_summary"]
         assert any("app/tests/test_auth.py:25" in loc for loc in diag["locations"])
 
+    def test_pytest_failure_summary_takes_precedence_over_unrelated_log_errors(self):
+        agent = CIFailureAgent(llm=LLMClient(provider="fallback"))
+        raw_log = """
+Earlier job output: sqlite3.OperationalError: no such table: users
+=================================== FAILURES ===================================
+________________ test_pipelineguard_detects_intentional_failure ________________
+tests/test_pipelineguard_triage_failure.py:2: in test_pipelineguard_detects_intentional_failure
+    assert "expected" == "actual"
+E   AssertionError: intentional failure for PipelineGuard triage validation
+FAILED tests/test_pipelineguard_triage_failure.py::test_pipelineguard_detects_intentional_failure - AssertionError: intentional failure for PipelineGuard triage validation
+tests/test_pipelineguard_triage_failure.py       2      0   100%
+app.py                                         202    132    35%
+init_db.py                                      26     26     0%
+"""
+        result = agent.analyze({"log": raw_log})
+
+        assert "AssertionError" in result.root_cause
+        assert "database schema" not in result.root_cause
+        assert "migration" not in result.suggested_fix
+        assert result.files_to_inspect == ["tests/test_pipelineguard_triage_failure.py"]
+
+    def test_pytest_operational_error_still_uses_database_diagnosis(self):
+        agent = CIFailureAgent(llm=LLMClient(provider="fallback"))
+        result = agent.analyze({
+            "log": (
+                "FAILED tests/test_db.py::test_query - "
+                "sqlite3.OperationalError: no such table: users"
+            )
+        })
+
+        assert "database schema" in result.root_cause
+        assert "migration" in result.suggested_fix
+
     def test_query_findings(self):
         with tempfile.NamedTemporaryFile(suffix=".db", delete=False) as f:
             db_path = f.name

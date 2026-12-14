@@ -30,19 +30,20 @@ def _extract_ci_files(raw_log: str, diagnostic: Dict[str, Any], raw_lower: str) 
             else:
                 files.append(path)
 
-    generic_paths = re.findall(
-        r"([a-zA-Z0-9_.\-/\\]+(?:\.(?:py|js|jsx|ts|tsx|go|rs|java|ya?ml|json|toml)|Dockerfile))",
-        raw_log,
-    )
-    for raw_path in generic_paths:
-        path = raw_path.replace("\\", "/")
-        if path.startswith("http"):
-            continue
-        if _is_external_frame(path):
-            if path not in fallback_external:
-                fallback_external.append(path)
-        elif path not in files:
-            files.append(path)
+    if not files:
+        generic_paths = re.findall(
+            r"([a-zA-Z0-9_.\-/\\]+(?:\.(?:py|js|jsx|ts|tsx|go|rs|java|ya?ml|json|toml)|Dockerfile))",
+            raw_log,
+        )
+        for raw_path in generic_paths:
+            path = raw_path.replace("\\", "/")
+            if path.startswith("http"):
+                continue
+            if _is_external_frame(path):
+                if path not in fallback_external:
+                    fallback_external.append(path)
+            elif path not in files:
+                files.append(path)
 
     if not files:
         files = fallback_external
@@ -96,6 +97,7 @@ class CIFailureAgent:
         locations = diagnostic["locations"]
 
         raw_lower = raw_log.lower()
+        failure_lower = summary_line.lower() if failing and summary_line else raw_lower
         files = _extract_ci_files(raw_log, diagnostic, raw_lower)
         loc_line = _extract_failure_line(raw_log, diagnostic, files)
         code_snippet = extract_code_context(files[0], line_number=loc_line) if files else ""
@@ -122,21 +124,21 @@ class CIFailureAgent:
         if llm_diagnosis:
             root_cause, suggested_fix = llm_diagnosis
             confidence = 0.88
-        elif "modulenotfounderror" in raw_lower or "importerror" in raw_lower:
-            missing = re.search(r"no module named ['\"]([^'\"]+)['\"]", raw_lower)
+        elif "modulenotfounderror" in failure_lower or "importerror" in failure_lower:
+            missing = re.search(r"no module named ['\"]([^'\"]+)['\"]", failure_lower)
             pkg = missing.group(1) if missing else "<package>"
             root_cause = f"Missing dependency during test execution. {summary_line}"
             suggested_fix = "Install the missing dependency and add it to requirements.txt."
             proposed_patch = f"# Add missing dependency to requirements.txt\npip install {pkg}"
             confidence = 0.92
-        elif "cannot find module" in raw_lower or "err_module_not_found" in raw_lower:
-            missing = re.search(r"cannot find module ['\"]([^'\"]+)['\"]", raw_lower)
+        elif "cannot find module" in failure_lower or "err_module_not_found" in failure_lower:
+            missing = re.search(r"cannot find module ['\"]([^'\"]+)['\"]", failure_lower)
             pkg = missing.group(1) if missing else "<package>"
             root_cause = f"Missing Node.js module or unresolved import ({pkg})."
             suggested_fix = "Install the missing package or fix the relative import path, then update lockfiles."
             proposed_patch = f"npm install {pkg}" if not pkg.startswith(".") else f"# Verify relative import: {pkg}"
             confidence = 0.90
-        elif "operationalerror" in raw_lower or "no such table" in raw_lower:
+        elif "operationalerror" in failure_lower or "no such table" in failure_lower:
             test_name = failing[0] if failing else "the failing test"
             root_cause = (
                 f"The test database schema was not initialized before {test_name} ran "
@@ -146,8 +148,8 @@ class CIFailureAgent:
             proposed_patch = "# Initialize test schema or apply migrations in CI setup before running tests"
             confidence = 0.88
         elif (
-            re.search(r"\btimed?\s*out\b|timeout\s*>\s*\d|timeout\s+exceeded|timeoutexpired", raw_lower)
-            and "assertionerror" not in raw_lower
+            re.search(r"\btimed?\s*out\b|timeout\s*>\s*\d|timeout\s+exceeded|timeoutexpired", failure_lower)
+            and "assertionerror" not in failure_lower
         ):
             root_cause = "A CI test exceeded its configured execution timeout."
             suggested_fix = "Inspect the slow test, remove blocking work, and return promptly; tune the timeout only if justified."
