@@ -1,8 +1,6 @@
 import re
 from pathlib import Path
 
-import yaml
-
 
 WORKFLOW_DIR = Path(__file__).parents[2] / ".github" / "workflows"
 ACTION_REFERENCE = re.compile(r"^\s*uses:\s+([^@]+)@([^\s#]+)", re.MULTILINE)
@@ -47,10 +45,24 @@ def test_optional_artifact_downloads_check_availability():
 
 def test_reusable_workflow_call_jobs_do_not_set_timeout_minutes():
     for workflow_path in WORKFLOW_DIR.glob("*.yml"):
-        workflow = yaml.safe_load(workflow_path.read_text(encoding="utf-8"))
-        for job_name, job in workflow["jobs"].items():
-            if ".github/workflows/" in str(job.get("uses", "")):
-                assert "timeout-minutes" not in job, (
-                    f"{workflow_path}:{job_name} calls a reusable workflow "
+        text = workflow_path.read_text(encoding="utf-8")
+        jobs_match = re.search(r"(?m)^jobs:\s*$", text)
+        if not jobs_match:
+            continue
+
+        jobs_text = text[jobs_match.end():]
+        job_starts = list(re.finditer(r"(?m)^  ([A-Za-z0-9_-]+):\s*$", jobs_text))
+        for index, job_match in enumerate(job_starts):
+            block_end = (
+                job_starts[index + 1].start()
+                if index + 1 < len(job_starts)
+                else len(jobs_text)
+            )
+            job_block = jobs_text[job_match.end():block_end]
+            uses = re.search(r"(?m)^    uses:\s+([^\s#]+)", job_block)
+            if uses and ".github/workflows/" in uses.group(1):
+                timeout = re.search(r"(?m)^    timeout-minutes\s*:", job_block)
+                assert timeout is None, (
+                    f"{workflow_path}:{job_match.group(1)} calls a reusable workflow "
                     "and cannot define timeout-minutes"
                 )
