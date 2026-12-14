@@ -46,9 +46,12 @@ jobs:
   review:
     name: "Review and publish triage decision"
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Checkout PipelineGuard framework
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -56,6 +59,7 @@ jobs:
           repository: ${{ inputs.framework-repository || 'amenkhelil/PipelineGuard' }}
           ref: ${{ inputs.framework-ref || github.sha }}
           path: .pipelineguard-framework
+          persist-credentials: false
 
       - name: Download pending triage artifact
         env:

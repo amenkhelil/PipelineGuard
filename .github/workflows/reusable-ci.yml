@@ -65,9 +65,12 @@ jobs:
   lint:
     name: "Lint & Code Style"
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Checkout source code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Python ${{ inputs.python-version }}
         if: inputs.setup-python
@@ -106,9 +109,12 @@ jobs:
   test:
     name: "Automated Tests"
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - name: Checkout source code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Python ${{ inputs.python-version }}
         if: inputs.setup-python
@@ -172,6 +178,7 @@ jobs:
   sonarcloud:
     name: "SonarCloud Quality Gate"
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: [lint, test]
     if: inputs.run-sonar && !cancelled()
     steps:
@@ -179,6 +186,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Download coverage artifact
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0

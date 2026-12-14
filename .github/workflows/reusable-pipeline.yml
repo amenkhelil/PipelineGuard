@@ -126,21 +126,25 @@ on:
         required: false
         default: true
       fail-on-secrets:
+        description: "Fail the pipeline if Gitleaks detects a secret"
         type: boolean
         required: false
         default: true
       fail-on-sast:
+        description: "Fail the pipeline on high or critical SAST findings"
         type: boolean
         required: false
-        default: false
+        default: true
       fail-on-sca:
+        description: "Fail the pipeline on high or critical dependency findings"
         type: boolean
         required: false
-        default: false
+        default: true
       fail-on-iac:
+        description: "Fail the pipeline on high or critical IaC findings"
         type: boolean
         required: false
-        default: false
+        default: true
       llm-providers:
         type: string
         required: false
@@ -167,7 +171,9 @@ on:
 
 jobs:
   ci:
+    timeout-minutes: 45
     permissions:
+      actions: read
       contents: read
     uses: ./.github/workflows/reusable-ci.yml
     with:
@@ -185,7 +191,9 @@ jobs:
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 
   security:
+    timeout-minutes: 40
     permissions:
+      actions: read
       contents: read
       pull-requests: read
       security-events: write
@@ -205,6 +213,9 @@ jobs:
 
   deployment-config:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
     steps:
       - name: Validate deployment configuration
         env:
@@ -219,6 +230,7 @@ jobs:
   deployment:
     if: ${{ inputs.deploy-enabled }}
     needs: [security, deployment-config]
+    timeout-minutes: 60
     permissions:
       contents: read
     uses: ./.github/workflows/reusable-deploy.yml
@@ -246,9 +258,12 @@ jobs:
       actions: read
       contents: read
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Checkout source code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Checkout PipelineGuard framework
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -256,6 +271,7 @@ jobs:
           repository: ${{ inputs.framework-repository }}
           ref: ${{ inputs.framework-ref }}
           path: pipelineguard-framework
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0

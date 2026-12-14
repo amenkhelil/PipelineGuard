@@ -2,8 +2,6 @@ name: "Reusable DevSecOps Security Scanning"
 
 permissions:
   contents: read
-  pull-requests: read
-  security-events: write
 
 on:
   workflow_call:
@@ -38,20 +36,20 @@ on:
         type: boolean
         default: true
       fail-on-sast:
-        description: "Fail the pipeline on SAST findings"
+        description: "Fail the pipeline on high or critical SAST findings"
         required: false
         type: boolean
-        default: false
+        default: true
       fail-on-sca:
-        description: "Fail the pipeline on dependency CVEs"
+        description: "Fail the pipeline on high or critical dependency findings"
         required: false
         type: boolean
-        default: false
+        default: true
       fail-on-iac:
-        description: "Fail the pipeline on misconfigured IaC manifests"
+        description: "Fail the pipeline on high or critical IaC findings"
         required: false
         type: boolean
-        default: false
+        default: true
     secrets:
       GITLEAKS_LICENSE:
         description: "Optional Gitleaks Action license for organization repositories"
@@ -61,11 +59,15 @@ jobs:
   gitleaks-scan:
     name: "Gitleaks (Secret Detection)"
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
     steps:
       - name: Checkout repository with full git history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Run Gitleaks scanner
         id: gitleaks
@@ -102,14 +104,18 @@ jobs:
   semgrep-scan:
     name: "Semgrep (SAST)"
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
     container:
       image: semgrep/semgrep:1.100.0
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Run Semgrep security rules
-        continue-on-error: ${{ !inputs.fail-on-sast }}
         env:
           TARGET_DIRECTORY: ${{ inputs.target-directory }}
           SEMGREP_CONFIGS: ${{ inputs.semgrep-configs }}
@@ -129,7 +135,6 @@ jobs:
             --metrics=off \
             --sarif \
             --output semgrep-results.sarif \
-            --error \
             "$TARGET_DIRECTORY"
 
       - name: Upload Semgrep SARIF report
@@ -144,9 +149,14 @@ jobs:
   trivy-fs-scan:
     name: "Trivy (Dependency Vulnerabilities)"
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Run Trivy filesystem scan
         uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8 # v0.36.0
@@ -155,8 +165,8 @@ jobs:
           scan-ref: ${{ inputs.target-directory }}
           format: "sarif"
           output: "trivy-results.sarif"
-          severity: "CRITICAL,HIGH,MEDIUM"
-          exit-code: ${{ inputs.fail-on-sca && '1' || '0' }}
+          severity: "UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL"
+          exit-code: "0"
 
       - name: Upload Trivy SARIF report
         if: always()
@@ -171,9 +181,14 @@ jobs:
     name: "Checkov (IaC & Kubernetes Security)"
     if: inputs.k8s-directory != ''
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Run Checkov scanner on Kubernetes manifests
         uses: bridgecrewio/checkov-action@3f0caf0c3aa9f56ade6b49f6e60b63aaeafb75a3 # pinned revision
@@ -182,7 +197,7 @@ jobs:
           framework: kubernetes
           output_format: sarif
           output_file_path: checkov-results.sarif
-          soft_fail: ${{ !inputs.fail-on-iac }}
+          soft_fail: true
 
       - name: Upload Checkov SARIF report
         if: always()
@@ -196,11 +211,18 @@ jobs:
   consolidate-and-normalize:
     name: "Consolidate & Normalize Findings"
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
     needs: [gitleaks-scan, semgrep-scan, trivy-fs-scan, checkov-iac-scan]
     if: always()
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Checkout PipelineGuard framework
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -208,6 +230,7 @@ jobs:
           repository: ${{ inputs.framework-repository }}
           ref: ${{ inputs.framework-ref }}
           path: .pipelineguard-framework
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -317,3 +340,15 @@ jobs:
             findings.json
           if-no-files-found: warn
           retention-days: 14
+
+      - name: Enforce security policy
+        env:
+          FAIL_ON_SAST: ${{ inputs.fail-on-sast }}
+          FAIL_ON_SCA: ${{ inputs.fail-on-sca }}
+          FAIL_ON_IAC: ${{ inputs.fail-on-iac }}
+        run: |
+          PYTHONPATH=.pipelineguard-framework python -m normalizer.policy \
+            --findings findings.json \
+            --fail-on-sast "$FAIL_ON_SAST" \
+            --fail-on-sca "$FAIL_ON_SCA" \
+            --fail-on-iac "$FAIL_ON_IAC"

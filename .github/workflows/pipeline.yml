@@ -22,6 +22,7 @@ jobs:
     permissions:
       contents: read
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     env:
       HOLDOUT_URL: ${{ secrets.PIPELINEGUARD_HOLDOUT_URL }}
     services:
@@ -41,6 +42,8 @@ jobs:
     steps:
       - name: Checkout source code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -94,9 +97,10 @@ jobs:
 
   security:
     name: "Framework Security Scanning"
+    timeout-minutes: 35
     permissions:
+      actions: read
       contents: read
-      pull-requests: read
       security-events: write
     uses: ./.github/workflows/reusable-security.yml
     with:
@@ -106,8 +110,8 @@ jobs:
       framework-ref: ${{ github.sha }}
       fail-on-secrets: true
       fail-on-sast: true
-      fail-on-sca: false
-      fail-on-iac: false
+      fail-on-sca: true
+      fail-on-iac: true
     secrets:
       GITLEAKS_LICENSE: ${{ secrets.GITLEAKS_LICENSE }}
 
@@ -115,6 +119,7 @@ jobs:
     name: "Automated Failure Triage"
     needs: [framework-validation, security]
     if: failure()
+    timeout-minutes: 15
     permissions:
       actions: read
       contents: read
@@ -122,6 +127,8 @@ jobs:
     steps:
       - name: Checkout source code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0

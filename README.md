@@ -182,6 +182,8 @@ jobs:
 If a Helm chart needs custom `--set` flags (for example temporary test database credentials in CI), pass them via the `HELM_SET_OVERRIDES` secret as newline-separated `key=value` entries rather than embedding secrets inside workflows.
 For organization repositories, configure the optional `GITLEAKS_LICENSE` secret; personal repositories do not require it. Deployment is opt-in and requires `image-name` when `deploy-enabled: true`.
 
+By default, leaked secrets and high/critical SAST, SCA, and IaC findings fail the pipeline. Medium and lower findings remain in the normalized report and scanner artifacts. Set the corresponding `fail-on-*` input to `false` to make that scanner category advisory.
+
 To enable cloud LLM fallback inside GitHub Actions (when local Ollama is absent), set `llm-allow-cloud: true` and provide an API key or GitHub Models token. Cloud inference is disabled unless this setting is explicitly enabled, even when a cloud provider is selected directly.
 
 ### Example: Non-Python Consumer Repository (`reusable-ci.yml`)
@@ -312,9 +314,9 @@ The controlled cases use synthetic consumer-repository paths; they do not depend
 | Scanner | Target Domain | Input Format | Output Format | Failure Policy |
 | :--- | :--- | :--- | :--- | :--- |
 | Gitleaks | Hardcoded secrets, API keys, tokens | Git commit history | Redacted SARIF | Hard block on leak (`fail-on-secrets: true`) |
-| Semgrep | Static Application Security Testing (SAST) | Source code (configurable rulesets) | SARIF | Configurable threshold (`fail-on-sast`) |
-| Trivy | Software Composition Analysis (SCA) | Packages, lockfiles & dependencies | SARIF | Advisory / Block on CRITICAL (`fail-on-sca`) |
-| Checkov | Infrastructure as Code (IaC) | Optional Kubernetes/Helm path (`k8s-directory`) | SARIF | Advisory (`fail-on-iac`) |
+| Semgrep | Static Application Security Testing (SAST) | Source code (configurable rulesets) | SARIF | Block high/critical; report lower (`fail-on-sast`) |
+| Trivy | Software Composition Analysis (SCA) | Packages, lockfiles & dependencies | SARIF | Block high/critical; report lower (`fail-on-sca`) |
+| Checkov | Infrastructure as Code (IaC) | Optional Kubernetes/Helm path (`k8s-directory`) | SARIF | Block high/critical; report lower (`fail-on-iac`) |
 | OWASP ZAP | Dynamic Application Security Testing (DAST) | Live deployed HTTP endpoint | HTML / JSON | Baseline security scan |
 
 ---
