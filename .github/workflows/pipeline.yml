@@ -97,7 +97,6 @@ jobs:
 
   security:
     name: "Framework Security Scanning"
-    timeout-minutes: 35
     permissions:
       actions: read
       contents: read

@@ -46,11 +46,11 @@ def test_optional_artifact_downloads_check_availability():
 
 
 def test_reusable_workflow_call_jobs_do_not_set_timeout_minutes():
-    workflow = yaml.safe_load(
-        (WORKFLOW_DIR / "reusable-pipeline.yml").read_text(encoding="utf-8")
-    )
-    for job_name, job in workflow["jobs"].items():
-        if str(job.get("uses", "")).startswith("./.github/workflows/"):
-            assert "timeout-minutes" not in job, (
-                f"{job_name} calls a reusable workflow and cannot define timeout-minutes"
-            )
+    for workflow_path in WORKFLOW_DIR.glob("*.yml"):
+        workflow = yaml.safe_load(workflow_path.read_text(encoding="utf-8"))
+        for job_name, job in workflow["jobs"].items():
+            if ".github/workflows/" in str(job.get("uses", "")):
+                assert "timeout-minutes" not in job, (
+                    f"{workflow_path}:{job_name} calls a reusable workflow "
+                    "and cannot define timeout-minutes"
+                )
