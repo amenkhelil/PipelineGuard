@@ -171,7 +171,6 @@ on:
 
 jobs:
   ci:
-    timeout-minutes: 45
     permissions:
       actions: read
       contents: read
@@ -191,7 +190,6 @@ jobs:
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 
   security:
-    timeout-minutes: 40
     permissions:
       actions: read
       contents: read
@@ -230,7 +228,6 @@ jobs:
   deployment:
     if: ${{ inputs.deploy-enabled }}
     needs: [security, deployment-config]
-    timeout-minutes: 60
     permissions:
       contents: read
     uses: ./.github/workflows/reusable-deploy.yml

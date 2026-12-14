@@ -1,6 +1,8 @@
 import re
 from pathlib import Path
 
+import yaml
+
 
 WORKFLOW_DIR = Path(__file__).parents[2] / ".github" / "workflows"
 ACTION_REFERENCE = re.compile(r"^\s*uses:\s+([^@]+)@([^\s#]+)", re.MULTILINE)
@@ -32,3 +34,14 @@ def test_failure_triage_collects_text_logs_instead_of_job_log_archives():
         assert 'gh run view "$RUN_ID" --log-failed' in workflow
         assert "actions/jobs/${job_id}/logs" not in workflow
         assert 'if [ ! -s failed-jobs.log ]; then' in workflow
+
+
+def test_reusable_workflow_call_jobs_do_not_set_timeout_minutes():
+    workflow = yaml.safe_load(
+        (WORKFLOW_DIR / "reusable-pipeline.yml").read_text(encoding="utf-8")
+    )
+    for job_name, job in workflow["jobs"].items():
+        if str(job.get("uses", "")).startswith("./.github/workflows/"):
+            assert "timeout-minutes" not in job, (
+                f"{job_name} calls a reusable workflow and cannot define timeout-minutes"
+            )
